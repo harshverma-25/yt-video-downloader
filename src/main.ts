@@ -347,7 +347,7 @@ function renderQueue() {
           <span>${escapeHtml(item.progress)}</span>
         </div>
         <div class="prog-track">
-          <div class="prog-fill ${isDone ? "done" : isErr ? "err" : ""}" style="width:${item.percentNum}%"></div>
+          <div class="prog-fill ${isDone ? "done" : isErr ? "err" : isRunning ? "active" : ""}" style="width:${item.percentNum}%"></div>
         </div>
       </div>
 
@@ -524,18 +524,32 @@ async function init() {
   const presetNames = Object.keys(config.presets);
   selectedPreset = presetNames[config.general.current_preset] || presetNames[0] || "best";
 
-  presetSegmented.innerHTML = presetNames
-    .map(
-      (name) =>
-        `<button class="seg-btn ${name === selectedPreset ? "active" : ""}" data-preset="${escapeHtml(name)}">${escapeHtml(name)}</button>`
-    )
-    .join("");
+  presetSegmented.innerHTML =
+    `<div class="seg-indicator"></div>` +
+    presetNames
+      .map(
+        (name) =>
+          `<button class="seg-btn ${name === selectedPreset ? "active" : ""}" data-preset="${escapeHtml(name)}">${escapeHtml(name)}</button>`
+      )
+      .join("");
+
+  const moveSegIndicator = () => {
+    const activeBtn = presetSegmented.querySelector(".seg-btn.active") as HTMLElement | null;
+    const indicator = presetSegmented.querySelector(".seg-indicator") as HTMLElement | null;
+    if (!activeBtn || !indicator) return;
+    indicator.style.width = `${activeBtn.offsetWidth}px`;
+    indicator.style.transform = `translateX(${activeBtn.offsetLeft - 2}px)`;
+  };
+
+  requestAnimationFrame(moveSegIndicator);
+  window.addEventListener("resize", moveSegIndicator);
 
   presetSegmented.addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest(".seg-btn") as HTMLElement | null;
     if (!btn) return;
     selectedPreset = btn.dataset.preset || "best";
     presetSegmented.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    moveSegIndicator();
     updateQualityState();
     const idx = presetNames.indexOf(selectedPreset);
     if (idx !== -1) config.general.current_preset = idx;
@@ -611,7 +625,7 @@ async function init() {
 
   btnBatchToggle.addEventListener("click", () => {
     batchOpen = !batchOpen;
-    batchDrawer.classList.toggle("hidden", !batchOpen);
+    batchDrawer.classList.toggle("open", batchOpen);
     btnBatchToggle.classList.toggle("active", batchOpen);
     if (batchOpen) batchUrlsInput.focus();
   });

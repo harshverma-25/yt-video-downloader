@@ -12,31 +12,31 @@
       <aside class="sidebar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M12 4v12" />
-              <polyline points="7 11 12 16 17 11" />
-              <path d="M5 20h14" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <path d="M12 4v11" />
+              <polyline points="7.5 10.5 12 15 16.5 10.5" />
+              <path d="M5 19.5h14" />
             </svg>
           </div>
           <div class="brand-info">
             <div class="brand-title">YT Downloader</div>
-            <div id="version-badge" class="brand-sub">v2.0.0</div>
+            <div class="brand-sub"><span id="version-badge">v2.0.0</span> · Studio</div>
           </div>
         </div>
 
         <nav class="nav" aria-label="Primary">
           <button class="nav-btn active" data-view="downloader">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
             <span>Downloads</span>
-            <span id="nav-active-pill" class="nav-count hidden">0</span>
+            <span id="nav-active-pill" class="nav-count">0</span>
           </button>
 
           <button class="nav-btn" data-view="playlists">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
               <line x1="8" y1="6" x2="21" y2="6" />
               <line x1="8" y1="12" x2="21" y2="12" />
               <line x1="8" y1="18" x2="21" y2="18" />
@@ -48,7 +48,7 @@
           </button>
 
           <button class="nav-btn" data-view="settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
@@ -57,14 +57,19 @@
         </nav>
 
         <div class="sidebar-bottom">
-          <div id="dep-status" class="engine-status status-checking" title="yt-dlp, FFmpeg & Deno status">
-            <span class="dot"></span>
-            <span id="dep-status-text">Checking tools...</span>
-          </div>
-          <div class="mode-line">
-            <span id="mode-badge">Installed</span>
-            <span>·</span>
-            <span>yt-dlp</span>
+          <div class="status-card">
+            <div class="status-top">
+              <div id="dep-status" class="engine-status status-checking" title="yt-dlp, FFmpeg & Deno status">
+                <span class="dot"></span>
+                <span id="dep-status-text">Checking...</span>
+              </div>
+              <span id="engine-tools-tag" class="tools-ok">Checking</span>
+            </div>
+            <div class="mode-line">
+              <span id="mode-badge">Installed</span>
+              <span>·</span>
+              <span>yt-dlp</span>
+            </div>
           </div>
         </div>
       </aside>
@@ -74,23 +79,31 @@
         <!-- View: Downloads -->
         <section id="view-downloader" class="view active">
           <div class="input-zone">
-            <div class="url-field">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 1 0 0 0 7.07 7.07l1.71-1.71" />
-              </svg>
-              <input
-                id="quick-url"
-                type="text"
-                placeholder="Paste a video or playlist link..."
-                spellcheck="false"
-                autofocus
-              />
-              <button id="btn-paste" class="btn-subtle">Paste</button>
-              <button id="btn-batch-toggle" class="btn-subtle">Batch</button>
-              <div class="vr"></div>
+            <div class="url-row">
+              <div class="url-field">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 1 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+                <input
+                  id="quick-url"
+                  type="text"
+                  placeholder="Paste a video or playlist link..."
+                  spellcheck="false"
+                  autofocus
+                />
+              </div>
+              <button id="btn-paste" class="btn btn-ghost-pill">Paste</button>
+              <button id="btn-batch-toggle" class="btn btn-ghost-pill">Batch</button>
               <button id="btn-queue-only" class="btn btn-secondary btn-sm">+ Queue</button>
-              <button id="btn-download-now" class="btn btn-primary btn-sm" disabled>Download</button>
+              <button id="btn-download-now" class="btn btn-primary btn-sm" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M12 4v12" />
+                  <polyline points="7 11 12 16 17 11" />
+                  <path d="M5 20h14" />
+                </svg>
+                <span>Download</span>
+              </button>
             </div>
 
             <div id="batch-drawer" class="batch-drawer">
@@ -147,7 +160,10 @@
               </div>
 
               <div class="toolbar-right">
-                <span id="live-summary" class="live-summary">Idle</span>
+                <span id="live-summary" class="live-summary">
+                  <span class="sum-dot"></span>
+                  <span id="live-summary-text">Idle</span>
+                </span>
                 <button id="btn-start-queued" class="btn btn-secondary btn-xs hidden">Start Queued</button>
                 <button id="btn-clear-done" class="btn btn-ghost btn-xs">Clear Done</button>
                 <button id="btn-stop-all" class="btn btn-danger btn-xs" disabled>Stop All</button>
@@ -165,21 +181,23 @@
               <h2>Playlist Inspector</h2>
               <p class="muted">Fetch a YouTube playlist, filter tracks, and download selected videos.</p>
             </div>
-            <div class="url-field">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-                <line x1="3" y1="6" x2="3.01" y2="6" />
-                <line x1="3" y1="12" x2="3.01" y2="12" />
-                <line x1="3" y1="18" x2="3.01" y2="18" />
-              </svg>
-              <input
-                id="playlist-url"
-                type="url"
-                placeholder="https://www.youtube.com/playlist?list=..."
-                spellcheck="false"
-              />
+            <div class="url-row">
+              <div class="url-field">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <line x1="8" y1="6" x2="21" y2="6" />
+                  <line x1="8" y1="12" x2="21" y2="12" />
+                  <line x1="8" y1="18" x2="21" y2="18" />
+                  <line x1="3" y1="6" x2="3.01" y2="6" />
+                  <line x1="3" y1="12" x2="3.01" y2="12" />
+                  <line x1="3" y1="18" x2="3.01" y2="18" />
+                </svg>
+                <input
+                  id="playlist-url"
+                  type="url"
+                  placeholder="https://www.youtube.com/playlist?list=..."
+                  spellcheck="false"
+                />
+              </div>
               <button id="btn-fetch-playlist" class="btn btn-primary btn-sm">Fetch Playlist</button>
             </div>
           </div>

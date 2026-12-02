@@ -110,6 +110,7 @@ const versionBadge = document.getElementById("version-badge")!;
 const modeBadge = document.getElementById("mode-badge")!;
 const depStatusEl = document.getElementById("dep-status")!;
 const depStatusText = document.getElementById("dep-status-text")!;
+const engineToolsTag = document.getElementById("engine-tools-tag")!;
 const folderLabel = document.getElementById("folder-label")!;
 const navActivePill = document.getElementById("nav-active-pill")!;
 
@@ -123,6 +124,7 @@ const presetSegmented = document.getElementById("preset-segmented")!;
 const qualitySelect = document.getElementById("quality-select") as HTMLSelectElement;
 const queueCountEl = document.getElementById("queue-count")!;
 const liveSummaryEl = document.getElementById("live-summary")!;
+const liveSummaryText = document.getElementById("live-summary-text")!;
 const btnStartQueued = document.getElementById("btn-start-queued") as HTMLButtonElement;
 const btnStopAll = document.getElementById("btn-stop-all") as HTMLButtonElement;
 const queueListEl = document.getElementById("queue-list")!;
@@ -183,10 +185,16 @@ function setDepStatus(state: DepStatusPayload["state"], message: string) {
   if (state === "ready") {
     depsReady = true;
     appInfo.dependencies_ready = true;
+    engineToolsTag.textContent = "FFmpeg OK";
+    engineToolsTag.classList.remove("warn");
   } else if (state === "warning") {
     depsReady = false;
+    engineToolsTag.textContent = "Missing";
+    engineToolsTag.classList.add("warn");
   } else {
     depsReady = appInfo?.dependencies_ready ?? false;
+    engineToolsTag.textContent = "Syncing";
+    engineToolsTag.classList.remove("warn");
   }
   btnDownloadNow.disabled = !depsReady;
   refreshSummary();
@@ -220,15 +228,18 @@ function refreshSummary() {
   if (activeCount > 0) {
     const parts = [`${activeCount} active`, formatTotalSpeed(totalKiB)];
     if (queuedCount > 0) parts.push(`${queuedCount} queued`);
-    liveSummaryEl.textContent = parts.join(" · ");
+    liveSummaryText.textContent = parts.join(" · ");
+    liveSummaryEl.classList.add("active");
   } else if (queuedCount > 0) {
-    liveSummaryEl.textContent = `${queuedCount} queued`;
+    liveSummaryText.textContent = `${queuedCount} queued`;
+    liveSummaryEl.classList.remove("active");
   } else {
-    liveSummaryEl.textContent = "Idle";
+    liveSummaryText.textContent = "Idle";
+    liveSummaryEl.classList.remove("active");
   }
 
   navActivePill.textContent = String(activeCount);
-  navActivePill.classList.toggle("hidden", activeCount === 0);
+  navActivePill.classList.toggle("running", activeCount > 0);
   btnStartQueued.classList.toggle("hidden", queuedCount === 0 || !depsReady);
   btnStopAll.disabled = activeCount === 0;
   queueCountEl.textContent = String(queue.length);
@@ -285,12 +296,18 @@ function renderQueue() {
   if (filtered.length === 0) {
     queueListEl.innerHTML = `
       <div class="queue-empty">
-        <div>
-          <div style="font-weight: 500; color: var(--text-2); margin-bottom: 4px;">
-            ${queue.length === 0 ? "No downloads yet" : "Nothing in this filter"}
+        <div class="empty-orb">
+          <div class="empty-ring"></div>
+          <div class="empty-icon-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
           </div>
-          <div>Paste a video or playlist link above to begin.</div>
         </div>
+        <div class="empty-title">${queue.length === 0 ? "No downloads yet" : "Nothing in this filter"}</div>
+        <div class="empty-sub">Paste a video or playlist link above to begin.</div>
       </div>`;
     refreshSummary();
     return;

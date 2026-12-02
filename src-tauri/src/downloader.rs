@@ -43,7 +43,7 @@ struct ActiveJob {
     cancelled: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct DownloadManager {
     jobs: Arc<Mutex<HashMap<u64, ActiveJob>>>,
 }

@@ -44,6 +44,12 @@ interface PlaylistInfo {
   entries: PlaylistEntry[];
 }
 
+interface VideoMeta {
+  title: string;
+  author: string;
+  thumbnail_url: string;
+}
+
 interface DownloadProgressEvent {
   id: number;
   status: string;
@@ -59,6 +65,8 @@ interface QueueItem {
   id: number;
   link: string;
   title: string;
+  author: string;
+  thumbnail: string;
   path: string;
   preset: string;
   quality: string;
@@ -91,12 +99,13 @@ let nextId = 1;
 const queue: QueueItem[] = [];
 const activeIds = new Set<number>();
 let depsReady = false;
+let selectedPreset = "best";
 let queueFilter: "all" | "active" | "done" = "all";
 let batchOpen = false;
 let currentPlaylistEntries: PlaylistEntry[] = [];
 const selectedPlaylistUrls = new Set<string>();
 
-// DOM Elements
+// DOM
 const versionBadge = document.getElementById("version-badge")!;
 const modeBadge = document.getElementById("mode-badge")!;
 const depStatusEl = document.getElementById("dep-status")!;
@@ -110,7 +119,7 @@ const batchUrlsInput = document.getElementById("batch-urls") as HTMLTextAreaElem
 const btnBatchToggle = document.getElementById("btn-batch-toggle")!;
 const btnDownloadNow = document.getElementById("btn-download-now") as HTMLButtonElement;
 
-const presetSelect = document.getElementById("preset-select") as HTMLSelectElement;
+const presetSegmented = document.getElementById("preset-segmented")!;
 const qualitySelect = document.getElementById("quality-select") as HTMLSelectElement;
 const queueCountEl = document.getElementById("queue-count")!;
 const liveSummaryEl = document.getElementById("live-summary")!;
@@ -142,11 +151,11 @@ function showToast(msg: string) {
   toastEl.textContent = msg;
   toastEl.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.add("hidden"), 2500);
+  toastTimer = window.setTimeout(() => toastEl.classList.add("hidden"), 2400);
 }
 
 function switchView(viewName: string) {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.classList.toggle("active", (btn as HTMLElement).dataset.view === viewName);
   });
   document.querySelectorAll(".view").forEach((sec) => {
@@ -165,13 +174,20 @@ function isAudioPreset(presetName: string): boolean {
 }
 
 function updateQualityState() {
-  qualitySelect.disabled = isAudioPreset(presetSelect.value);
+  qualitySelect.disabled = isAudioPreset(selectedPreset);
 }
 
 function setDepStatus(state: DepStatusPayload["state"], message: string) {
-  depStatusEl.className = `status-pill status-${state}`;
+  depStatusEl.className = `engine-status status-${state}`;
   depStatusText.textContent = message;
-  depsReady = state === "ready" || appInfo?.dependencies_ready;
+  if (state === "ready") {
+    depsReady = true;
+    appInfo.dependencies_ready = true;
+  } else if (state === "warning") {
+    depsReady = false;
+  } else {
+    depsReady = appInfo?.dependencies_ready ?? false;
+  }
   btnDownloadNow.disabled = !depsReady;
   refreshSummary();
 }
@@ -202,16 +218,13 @@ function refreshSummary() {
   }
 
   if (activeCount > 0) {
-    const parts = [`${activeCount} Active`, formatTotalSpeed(totalKiB)];
-    if (queuedCount > 0) parts.push(`${queuedCount} Queued`);
-    liveSummaryEl.textContent = parts.join(" • ");
-    liveSummaryEl.classList.remove("idle");
+    const parts = [`${activeCount} active`, formatTotalSpeed(totalKiB)];
+    if (queuedCount > 0) parts.push(`${queuedCount} queued`);
+    liveSummaryEl.textContent = parts.join(" · ");
   } else if (queuedCount > 0) {
-    liveSummaryEl.textContent = `${queuedCount} Queued`;
-    liveSummaryEl.classList.add("idle");
+    liveSummaryEl.textContent = `${queuedCount} queued`;
   } else {
     liveSummaryEl.textContent = "Idle";
-    liveSummaryEl.classList.add("idle");
   }
 
   navActivePill.textContent = String(activeCount);
@@ -226,22 +239,22 @@ function parsePercent(p: string): number {
   return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : 0;
 }
 
-function statusTagClass(status: QueueItem["status"]): string {
+function statusClass(status: QueueItem["status"]): string {
   switch (status) {
     case "Downloading":
-      return "tag-downloading";
+      return "st-downloading";
     case "Processing":
-      return "tag-processing";
+      return "st-processing";
     case "Converting":
-      return "tag-converting";
+      return "st-converting";
     case "Finished":
-      return "tag-finished";
+      return "st-finished";
     case "ERROR":
-      return "tag-error";
+      return "st-error";
     case "Cancelled":
-      return "tag-cancelled";
+      return "st-cancelled";
     default:
-      return "tag-queued";
+      return "st-queued";
   }
 }
 
@@ -273,10 +286,10 @@ function renderQueue() {
     queueListEl.innerHTML = `
       <div class="queue-empty">
         <div>
-          <div style="font-weight: 600; color: var(--text); margin-bottom: 4px;">
-            ${queue.length === 0 ? "Your queue is empty" : "No matching downloads"}
+          <div style="font-weight: 500; color: var(--text-2); margin-bottom: 4px;">
+            ${queue.length === 0 ? "No downloads yet" : "Nothing in this filter"}
           </div>
-          <div>Paste a YouTube link above and click <strong>Download</strong>.</div>
+          <div>Paste a video or playlist link above to begin.</div>
         </div>
       </div>`;
     refreshSummary();
@@ -288,50 +301,59 @@ function renderQueue() {
     const isRunning =
       item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
     const isDone = item.status === "Finished";
-    const canRetry = item.status === "ERROR" || item.status === "Cancelled";
+    const isErr = item.status === "ERROR";
+    const canRetry = isErr || item.status === "Cancelled";
 
     const row = document.createElement("div");
     row.className = "queue-row";
 
     const metaParts = [item.preset.toUpperCase(), item.quality];
+    if (item.author) metaParts.unshift(item.author);
     if (item.size !== "-") metaParts.push(item.size);
     if (isRunning && item.eta !== "-") metaParts.push(`ETA ${item.eta}`);
 
     let actionBtn = "";
     if (isRunning) {
-      actionBtn = `<button class="btn btn-xs btn-danger" data-act="stop" data-id="${item.id}">Stop</button>`;
+      actionBtn = `<button class="btn btn-danger btn-xs" data-act="stop" data-id="${item.id}">Stop</button>`;
     } else if (isDone) {
-      actionBtn = `<button class="btn btn-xs btn-secondary" data-act="folder" data-id="${item.id}">Folder</button>`;
+      actionBtn = `<button class="btn btn-secondary btn-xs" data-act="folder" data-id="${item.id}">Open</button>`;
     } else if (canRetry) {
-      actionBtn = `<button class="btn btn-xs btn-secondary" data-act="retry" data-id="${item.id}">Retry</button>`;
+      actionBtn = `<button class="btn btn-secondary btn-xs" data-act="retry" data-id="${item.id}">Retry</button>`;
     }
 
+    const thumbHtml = item.thumbnail
+      ? `<img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="6 4 20 12 6 20 6 4" /></svg>`;
+
     row.innerHTML = `
-      <div class="row-main">
-        <div class="row-title-line">
-          <span class="status-tag ${statusTagClass(item.status)}">${escapeHtml(item.status)}</span>
-          <span class="row-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
-        </div>
+      <div class="thumb-box">${thumbHtml}</div>
+
+      <div class="row-info">
+        <div class="row-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
         ${
-          item.status === "ERROR" && item.error
+          isErr && item.error
             ? `<div class="row-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</div>`
-            : `<div class="row-meta">${metaParts.map(escapeHtml).join(" • ")}</div>`
+            : `<div class="row-sub">
+                <span class="status-label ${statusClass(item.status)}">${escapeHtml(item.status)}</span>
+                <span>·</span>
+                <span>${metaParts.map(escapeHtml).join(" · ")}</span>
+              </div>`
         }
       </div>
 
-      <div class="row-progress-col">
-        <div class="row-stats-line">
-          <span>${isRunning ? escapeHtml(item.speed) : item.status === "Finished" ? "Complete" : ""}</span>
+      <div class="row-prog">
+        <div class="prog-meta">
+          <span>${isRunning ? escapeHtml(item.speed) : isDone ? "Saved" : ""}</span>
           <span>${escapeHtml(item.progress)}</span>
         </div>
-        <div class="progress-track">
-          <div class="progress-fill ${isDone ? "done" : ""} ${isRunning ? "shimmer" : ""}" style="width:${item.percentNum}%"></div>
+        <div class="prog-track">
+          <div class="prog-fill ${isDone ? "done" : isErr ? "err" : ""}" style="width:${item.percentNum}%"></div>
         </div>
       </div>
 
-      <div class="row-actions">
+      <div class="row-btns">
         ${actionBtn}
-        ${!isRunning ? `<button class="btn btn-xs btn-ghost" data-act="remove" data-id="${item.id}" title="Remove">✕</button>` : ""}
+        ${!isRunning ? `<button class="btn btn-ghost btn-xs" data-act="remove" data-id="${item.id}" title="Remove">✕</button>` : ""}
       </div>
     `;
     queueListEl.appendChild(row);
@@ -341,14 +363,15 @@ function renderQueue() {
 }
 
 function enqueueItem(link: string, title: string, isSingleTab: boolean) {
-  const preset = presetSelect.value || "best";
-  const quality = isAudioPreset(preset) ? "N/A" : qualitySelect.value || "Best";
-  queue.push({
+  const quality = isAudioPreset(selectedPreset) ? "Audio" : qualitySelect.value || "Best";
+  const item: QueueItem = {
     id: nextId++,
     link,
     title: title || link,
+    author: "",
+    thumbnail: "",
     path: outputPathInput.value,
-    preset,
+    preset: selectedPreset,
     quality,
     isSingleTab,
     size: "-",
@@ -358,6 +381,16 @@ function enqueueItem(link: string, title: string, isSingleTab: boolean) {
     speed: "-",
     eta: "-",
     error: null,
+  };
+  queue.push(item);
+
+  // Fetch lightweight oEmbed title + thumbnail asynchronously
+  void invoke<VideoMeta | null>("fetch_video_meta", { url: link }).then((meta) => {
+    if (!meta) return;
+    if (meta.title && item.title === item.link) item.title = meta.title;
+    if (meta.author) item.author = meta.author;
+    if (meta.thumbnail_url) item.thumbnail = meta.thumbnail_url;
+    renderQueue();
   });
 }
 
@@ -378,7 +411,7 @@ async function pumpQueue() {
         link: nextItem.link,
         path: nextItem.path,
         preset: nextItem.preset,
-        quality: nextItem.quality,
+        quality: nextItem.quality === "Audio" ? "N/A" : nextItem.quality,
         is_single_tab: nextItem.isSingleTab,
       },
       cfg: config,
@@ -457,7 +490,7 @@ async function handleFetchPlaylist(urlOverride?: string) {
     for (const e of currentPlaylistEntries) selectedPlaylistUrls.add(e.url);
 
     playlistTitleEl.textContent = info.title;
-    playlistSubtitleEl.textContent = `${info.entries.length} videos ready`;
+    playlistSubtitleEl.textContent = `· ${info.entries.length} videos`;
     playlistFilterInput.value = "";
     renderPlaylistTable();
     playlistResultsCard.classList.remove("hidden");
@@ -476,7 +509,7 @@ async function init() {
 
   versionBadge.textContent = `v${appInfo.version}`;
   modeBadge.textContent = appInfo.portable ? "Portable" : "Installed";
-  infoMode.textContent = appInfo.portable ? "Portable (isolated data/)" : "Installed (AppData)";
+  infoMode.textContent = appInfo.portable ? "Portable (data/)" : "Installed (AppData)";
   infoDataDir.textContent = appInfo.data_dir;
   infoBinDir.textContent = appInfo.bin_dir;
 
@@ -489,12 +522,25 @@ async function init() {
   setNoPlaylist.checked = config.general.no_playlist_single;
 
   const presetNames = Object.keys(config.presets);
-  presetSelect.innerHTML = presetNames
-    .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+  selectedPreset = presetNames[config.general.current_preset] || presetNames[0] || "best";
+
+  presetSegmented.innerHTML = presetNames
+    .map(
+      (name) =>
+        `<button class="seg-btn ${name === selectedPreset ? "active" : ""}" data-preset="${escapeHtml(name)}">${escapeHtml(name)}</button>`
+    )
     .join("");
-  if (presetNames[config.general.current_preset]) {
-    presetSelect.selectedIndex = config.general.current_preset;
-  }
+
+  presetSegmented.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest(".seg-btn") as HTMLElement | null;
+    if (!btn) return;
+    selectedPreset = btn.dataset.preset || "best";
+    presetSegmented.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    updateQualityState();
+    const idx = presetNames.indexOf(selectedPreset);
+    if (idx !== -1) config.general.current_preset = idx;
+    void invoke("save_config", { cfg: config });
+  });
 
   qualitySelect.innerHTML = QUALITY_OPTIONS.map((q) => `<option value="${q}">${q}</option>`).join("");
   if (QUALITY_OPTIONS[config.general.current_quality]) {
@@ -504,9 +550,7 @@ async function init() {
   renderQueue();
 
   await listen<DepStatusPayload>("dep-status", (event) => {
-    const p = event.payload;
-    if (p.state === "ready") appInfo.dependencies_ready = true;
-    setDepStatus(p.state, p.message);
+    setDepStatus(event.payload.state, event.payload.message);
   });
 
   await listen<DownloadProgressEvent>("download-progress", (event) => {
@@ -520,7 +564,7 @@ async function init() {
     item.percentNum = parsePercent(ev.progress);
     item.speed = ev.speed;
     item.eta = ev.eta;
-    if (ev.title) item.title = ev.title;
+    if (ev.title && ev.title !== item.link) item.title = ev.title;
     if (ev.error) item.error = ev.error;
 
     if (item.status === "Finished" || item.status === "ERROR" || item.status === "Cancelled") {
@@ -538,23 +582,23 @@ async function init() {
   }, 800);
 
   // Navigation
-  document.querySelectorAll(".nav-item").forEach((btn) => {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const view = (btn as HTMLElement).dataset.view;
       if (view) switchView(view);
     });
   });
 
-  // Queue Filter Pills
-  document.querySelectorAll(".filter-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      queueFilter = ((pill as HTMLElement).dataset.filter as typeof queueFilter) || "all";
-      document.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
+  // Queue Filter Tabs
+  document.querySelectorAll(".ftab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      queueFilter = ((tab as HTMLElement).dataset.filter as typeof queueFilter) || "all";
+      document.querySelectorAll(".ftab").forEach((t) => t.classList.toggle("active", t === tab));
       renderQueue();
     });
   });
 
-  // URL & Batch Actions
+  // URL & Batch
   document.getElementById("btn-paste")!.addEventListener("click", async () => {
     try {
       const text = await navigator.clipboard.readText();
@@ -599,12 +643,6 @@ async function init() {
   document.getElementById("btn-browse")!.addEventListener("click", () => void pickFolder());
   document.getElementById("btn-open-folder")!.addEventListener("click", () => {
     void invoke("open_folder", { path: outputPathInput.value });
-  });
-
-  presetSelect.addEventListener("change", () => {
-    updateQualityState();
-    config.general.current_preset = presetSelect.selectedIndex;
-    void invoke("save_config", { cfg: config });
   });
 
   qualitySelect.addEventListener("change", () => {

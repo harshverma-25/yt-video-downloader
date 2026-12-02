@@ -23,6 +23,49 @@ pub struct PlaylistInfo {
     pub entries: Vec<PlaylistEntry>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoMeta {
+    pub title: String,
+    pub author: String,
+    pub thumbnail_url: String,
+}
+
+pub async fn fetch_video_meta(raw_url: String) -> Option<VideoMeta> {
+    let url = clean_and_extract_url(&raw_url);
+    if url.is_empty() {
+        return None;
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .user_agent("YT-Video-Downloader/2.0")
+        .build()
+        .ok()?;
+    let resp = client
+        .get("https://www.youtube.com/oembed")
+        .query(&[("url", url.as_str()), ("format", "json")])
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?;
+    let json: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(VideoMeta {
+        title: json.get("title")?.as_str()?.to_string(),
+        author: json
+            .get("author_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        thumbnail_url: json
+            .get("thumbnail_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
 pub fn clean_and_extract_url(raw: &str) -> String {
     let trimmed = raw.trim().trim_matches(|c| c == '\'' || c == '"' || c == '`');
     if trimmed.is_empty() {

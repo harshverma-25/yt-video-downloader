@@ -6,9 +6,9 @@ mod playlist;
 
 use config::AppConfig;
 use downloader::{DownloadManager, DownloadRequest};
-use playlist::PlaylistInfo;
+use playlist::{PlaylistInfo, VideoMeta};
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 
 #[derive(Serialize)]
 pub struct AppInfo {
@@ -47,11 +47,16 @@ async fn setup_dependencies(
     state: State<'_, DownloadManager>,
     update_ytdlp: bool,
 ) -> Result<(), String> {
-    let active = state.active_count().await > 0;
+    let mgr = state.inner().clone();
     tauri::async_runtime::spawn(async move {
-        dep_dl::run_dependency_setup(app, update_ytdlp, active).await;
+        dep_dl::run_dependency_setup(app, update_ytdlp, mgr).await;
     });
     Ok(())
+}
+
+#[tauri::command]
+async fn fetch_video_meta(url: String) -> Option<VideoMeta> {
+    playlist::fetch_video_meta(url).await
 }
 
 #[tauri::command]
@@ -134,11 +139,20 @@ pub fn run() {
             clean_url,
             check_is_playlist,
             fetch_playlist,
+            fetch_video_meta,
             start_download,
             stop_download,
             stop_all_downloads,
             open_folder,
         ])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { .. } = event {
+                let mgr = window.state::<DownloadManager>().inner().clone();
+                tauri::async_runtime::spawn(async move {
+                    mgr.stop_all().await;
+                });
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running YT Video Downloader");
 }

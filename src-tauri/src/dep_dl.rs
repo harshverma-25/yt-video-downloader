@@ -9,6 +9,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::process::Command;
 
+use crate::downloader::DownloadManager;
 use crate::paths::{
     build_isolated_path_env, check_dependencies_present, exe_name, find_binary, get_bin_dir,
     get_legacy_app_data_dir, get_ytdlp_path, is_portable_mode,
@@ -192,7 +193,11 @@ fn migrate_legacy_binaries_if_installed(bin_dir: &Path) {
     }
 }
 
-pub async fn run_dependency_setup(app: AppHandle, update_ytdlp: bool, has_active_downloads: bool) {
+pub async fn run_dependency_setup(
+    app: AppHandle,
+    update_ytdlp: bool,
+    download_mgr: DownloadManager,
+) {
     if DEP_RUNNING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -200,7 +205,7 @@ pub async fn run_dependency_setup(app: AppHandle, update_ytdlp: bool, has_active
         return;
     }
 
-    emit_status(&app, "checking", "Checking dependencies...", vec![]);
+    emit_status(&app, "checking", "Checking tools...", vec![]);
 
     let bin_dir = get_bin_dir();
     migrate_legacy_binaries_if_installed(&bin_dir);
@@ -241,8 +246,9 @@ pub async fn run_dependency_setup(app: AppHandle, update_ytdlp: bool, has_active
 
     let (all_ok, missing) = check_dependencies_present();
 
-    if all_ok && update_ytdlp && !has_active_downloads {
-        emit_status(&app, "updating", "Checking yt-dlp updates...", vec![]);
+    // Check active downloads right before updating yt-dlp to prevent Windows file-lock conflicts
+    if all_ok && update_ytdlp && download_mgr.active_count().await == 0 {
+        emit_status(&app, "updating", "Updating yt-dlp...", vec![]);
         let ytdlp = get_ytdlp_path();
         if ytdlp.is_file() {
             let mut cmd = Command::new(&ytdlp);

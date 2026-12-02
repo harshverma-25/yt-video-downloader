@@ -8,11 +8,11 @@ YT Video Downloader is a fast, lightweight Windows desktop application built wit
 
 ---
 
-## 🎬 Application Demo
+## 🎬 Application Preview
 
 <div align="center">
-  <img src="assets/yt.gif" alt="YT Video Downloader Live Demo" width="100%" style="max-width: 850px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);" />
-  <p><sub><i>Watch YT Video Downloader in action: high-speed multi-fragment video downloads, audio conversion, and playlist management.</i></sub></p>
+  <img src="assets/preview.jpg" alt="YT Video Downloader v2.0.0" width="100%" style="max-width: 850px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);" />
+  <p><sub><i>YT Video Downloader v2.0.0 — Clean dark interface with segmented format controls, playlist inspector, and real-time queue management.</i></sub></p>
 </div>
 
 ---

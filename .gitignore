@@ -136,3 +136,8 @@ bin/
 debug.log
 *.log
 tests/
+
+# Node / Vite / Tauri
+node_modules/
+src-tauri/target/
+src-tauri/gen/

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YT Video Downloader</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Header -->
+      <header class="header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10" />
+              <polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none" />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title-row">
+              <h1>YT Video Downloader</h1>
+              <span id="version-badge" class="badge badge-muted">v2.0.0</span>
+              <span id="mode-badge" class="badge badge-accent">Installed</span>
+            </div>
+            <p class="subtitle">Fast, lightweight desktop downloader powered by yt-dlp, FFmpeg &amp; Deno</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div id="dep-status" class="status-pill status-checking" title="Backend dependency status">
+            <span class="dot"></span>
+            <span id="dep-status-text">Checking tools...</span>
+          </div>
+          <button id="btn-settings" class="btn btn-ghost btn-icon" title="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Input Card -->
+      <section class="card input-card">
+        <div class="tabs-row">
+          <div class="tabs" role="tablist">
+            <button id="tab-single" class="tab active" role="tab" aria-selected="true">Single Video(s)</button>
+            <button id="tab-playlist" class="tab" role="tab" aria-selected="false">YouTube Playlist</button>
+          </div>
+          <div class="tab-helpers">
+            <button id="btn-paste" class="btn btn-xs btn-ghost">Paste</button>
+            <button id="btn-clear-input" class="btn btn-xs btn-ghost">Clear</button>
+          </div>
+        </div>
+
+        <div id="panel-single" class="tab-panel active">
+          <textarea
+            id="single-urls"
+            rows="3"
+            placeholder="Paste one or more video URLs here (one per line)..."
+            spellcheck="false"
+          ></textarea>
+        </div>
+
+        <div id="panel-playlist" class="tab-panel">
+          <div class="playlist-input-row">
+            <input
+              id="playlist-url"
+              type="url"
+              placeholder="Paste YouTube playlist URL (e.g. https://www.youtube.com/playlist?list=...)"
+              spellcheck="false"
+            />
+            <button id="btn-fetch-playlist" class="btn btn-secondary">Fetch Playlist Videos</button>
+          </div>
+        </div>
+
+        <!-- Options Row -->
+        <div class="options-grid">
+          <div class="field field-path">
+            <label for="output-path">Save To</label>
+            <div class="path-group">
+              <input id="output-path" type="text" readonly />
+              <button id="btn-browse" class="btn btn-secondary">Browse...</button>
+              <button id="btn-open-folder" class="btn btn-ghost" title="Open destination folder">Open</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="preset-select">Preset</label>
+            <select id="preset-select"></select>
+          </div>
+
+          <div class="field">
+            <label for="quality-select">Quality</label>
+            <select id="quality-select"></select>
+          </div>
+
+          <div class="field field-actions">
+            <label>&nbsp;</label>
+            <div class="action-buttons">
+              <button id="btn-add-queue" class="btn btn-secondary">Add to Queue</button>
+              <button id="btn-start-all" class="btn btn-primary" disabled>Start Download</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Queue Card -->
+      <section class="card queue-card">
+        <div class="queue-header">
+          <div class="queue-title">
+            <h2>Download Queue</h2>
+            <span id="queue-count" class="badge badge-muted">0 items</span>
+          </div>
+          <div class="queue-actions">
+            <button id="btn-clear-done" class="btn btn-xs btn-ghost">Clear Completed</button>
+            <button id="btn-stop-all" class="btn btn-xs btn-danger-ghost" disabled>Stop All</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-title">Title / URL</th>
+                <th class="col-preset">Preset</th>
+                <th class="col-quality">Quality</th>
+                <th class="col-size">Size</th>
+                <th class="col-progress">Progress</th>
+                <th class="col-status">Status</th>
+                <th class="col-speed">Speed</th>
+                <th class="col-eta">ETA</th>
+                <th class="col-act"></th>
+              </tr>
+            </thead>
+            <tbody id="queue-body">
+              <tr id="empty-row">
+                <td colspan="9" class="empty-state">
+                  Paste a video or playlist URL above and click <strong>Add to Queue</strong> to begin.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Playlist Modal -->
+    <div id="playlist-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <div>
+            <h3 id="playlist-modal-title">Playlist Videos</h3>
+            <p id="playlist-modal-subtitle" class="subtitle"></p>
+          </div>
+          <button id="btn-close-playlist" class="btn btn-ghost btn-xs">Close</button>
+        </div>
+        <div class="modal-toolbar">
+          <input id="playlist-filter" type="text" placeholder="Filter videos by title..." />
+          <div class="toolbar-btns">
+            <button id="btn-pl-select-all" class="btn btn-xs btn-secondary">Select All</button>
+            <button id="btn-pl-deselect-all" class="btn btn-xs btn-ghost">Deselect All</button>
+          </div>
+        </div>
+        <div class="modal-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 38px"><input id="pl-master-check" type="checkbox" checked /></th>
+                <th style="width: 48px">#</th>
+                <th>Title</th>
+                <th style="width: 85px">Duration</th>
+              </tr>
+            </thead>
+            <tbody id="playlist-body"></tbody>
+          </table>
+        </div>
+        <div class="modal-footer">
+          <span id="playlist-selected-count" class="subtitle">0 selected</span>
+          <div class="action-buttons">
+            <button id="btn-pl-cancel" class="btn btn-ghost">Cancel</button>
+            <button id="btn-pl-add" class="btn btn-primary">Add Selected to Queue</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card modal-sm">
+        <div class="modal-header">
+          <h3>Settings</h3>
+          <button id="btn-close-settings" class="btn btn-ghost btn-xs">Close</button>
+        </div>
+        <div class="settings-body">
+          <div class="field">
+            <label for="set-concurrent">Max Concurrent Downloads (1–6)</label>
+            <input id="set-concurrent" type="number" min="1" max="6" />
+          </div>
+          <div class="field">
+            <label for="set-global-args">Global yt-dlp Arguments</label>
+            <input id="set-global-args" type="text" placeholder='e.g. --cookies-from-browser edge' />
+          </div>
+          <label class="checkbox-row">
+            <input id="set-update-ytdlp" type="checkbox" />
+            <span>Automatically check for yt-dlp updates on startup</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="set-no-playlist" type="checkbox" />
+            <span>Ignore playlist params in Single Video tab (--no-playlist)</span>
+          </label>
+          <div class="info-box">
+            <div><strong>Data folder:</strong> <span id="info-data-dir"></span></div>
+            <div><strong>Binaries folder:</strong> <span id="info-bin-dir"></span></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-settings-cancel" class="btn btn-ghost">Cancel</button>
+          <button id="btn-settings-save" class="btn btn-primary">Save Settings</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+

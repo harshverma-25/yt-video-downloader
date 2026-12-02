@@ -1,9 +1,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::OnceLock;
+use std::time::Duration;
 use tokio::process::Command;
+use tokio::sync::Mutex;
 
-use crate::paths::{build_isolated_path_env, get_ytdlp_path};
+use crate::paths::{build_isolated_path_env, get_ytdlp_path, http_client};
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -30,19 +34,13 @@ pub struct VideoMeta {
     pub thumbnail_url: String,
 }
 
-pub async fn fetch_video_meta(raw_url: String) -> Option<VideoMeta> {
-    let url = clean_and_extract_url(&raw_url);
-    if url.is_empty() {
-        return None;
-    }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(4))
-        .user_agent("YT-Video-Downloader/2.0")
-        .build()
-        .ok()?;
-    let resp = client
+static META_CACHE: OnceLock<Mutex<HashMap<String, VideoMeta>>> = OnceLock::new();
+
+async fn fetch_oembed_meta(url: &str) -> Option<VideoMeta> {
+    let resp = http_client()
         .get("https://www.youtube.com/oembed")
-        .query(&[("url", url.as_str()), ("format", "json")])
+        .timeout(Duration::from_secs(4))
+        .query(&[("url", url), ("format", "json")])
         .send()
         .await
         .ok()?;
@@ -64,6 +62,81 @@ pub async fn fetch_video_meta(raw_url: String) -> Option<VideoMeta> {
             .unwrap_or("")
             .to_string(),
     })
+}
+
+async fn fetch_ytdlp_meta(url: &str) -> Option<VideoMeta> {
+    let ytdlp = get_ytdlp_path();
+    if !ytdlp.is_file() {
+        return None;
+    }
+    let mut cmd = Command::new(&ytdlp);
+    cmd.args([
+        "--dump-single-json",
+        "--no-playlist",
+        "--no-warnings",
+        "--skip-download",
+        "--socket-timeout",
+        "10",
+        "--",
+        url,
+    ])
+    .env("PATH", build_isolated_path_env())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = tokio::time::timeout(Duration::from_secs(12), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let json: Value = serde_json::from_slice(&output.stdout).ok()?;
+    Some(VideoMeta {
+        title: json.get("title")?.as_str()?.to_string(),
+        author: json
+            .get("uploader")
+            .or_else(|| json.get("channel"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        thumbnail_url: json
+            .get("thumbnail")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+pub async fn fetch_video_meta(raw_url: String) -> Option<VideoMeta> {
+    let url = clean_and_extract_url(&raw_url);
+    if url.is_empty() {
+        return None;
+    }
+
+    let cache = META_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().await.get(&url).cloned() {
+        return Some(hit);
+    }
+
+    let lower = url.to_lowercase();
+    let is_yt = lower.contains("youtube.com") || lower.contains("youtu.be");
+    let meta = if is_yt {
+        match fetch_oembed_meta(&url).await {
+            Some(m) => Some(m),
+            None => fetch_ytdlp_meta(&url).await,
+        }
+    } else {
+        fetch_ytdlp_meta(&url).await
+    };
+
+    if let Some(ref m) = meta {
+        cache.lock().await.insert(url, m.clone());
+    }
+    meta
 }
 
 pub fn clean_and_extract_url(raw: &str) -> String {

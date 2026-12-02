@@ -5,14 +5,15 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+use tokio::task::JoinSet;
 
 use crate::downloader::DownloadManager;
 use crate::paths::{
     build_isolated_path_env, check_dependencies_present, exe_name, find_binary, get_bin_dir,
-    get_legacy_app_data_dir, get_ytdlp_path, is_portable_mode,
+    get_legacy_app_data_dir, get_ytdlp_path, http_client, invalidate_bin_cache, is_portable_mode,
 };
 
 #[cfg(target_os = "windows")]
@@ -56,14 +57,7 @@ pub fn compute_sha256(path: &Path) -> Result<String, String> {
 }
 
 async fn download_to_part(url: &str, part_path: &Path) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(300))
-        .user_agent("YT-Video-Downloader/2.0")
-        .build()
-        .map_err(|e| format!("HTTP client error: {e}"))?;
-
-    let resp = client
+    let resp = http_client()
         .get(url)
         .send()
         .await
@@ -73,14 +67,19 @@ async fn download_to_part(url: &str, part_path: &Path) -> Result<(), String> {
         return Err(format!("HTTP error {}", resp.status()));
     }
 
-    let mut file = File::create(part_path).map_err(|e| format!("Create part file failed: {e}"))?;
+    let mut file = tokio::fs::File::create(part_path)
+        .await
+        .map_err(|e| format!("Create part file failed: {e}"))?;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let data = chunk.map_err(|e| format!("Stream error: {e}"))?;
         file.write_all(&data)
+            .await
             .map_err(|e| format!("Write error: {e}"))?;
     }
-    file.flush().map_err(|e| format!("Flush error: {e}"))?;
+    file.flush()
+        .await
+        .map_err(|e| format!("Flush error: {e}"))?;
     Ok(())
 }
 
@@ -146,7 +145,10 @@ async fn install_dependency(
         download_to_part(url, &part_path).await?;
 
         if let Some(expected) = expected_sha256 {
-            let actual = compute_sha256(&part_path)?;
+            let p = part_path.clone();
+            let actual = tokio::task::spawn_blocking(move || compute_sha256(&p))
+                .await
+                .map_err(|e| format!("Hash task failed: {e}"))??;
             if actual != expected {
                 return Err(format!(
                     "SHA-256 mismatch for {name}: expected {expected}, got {actual}"
@@ -155,13 +157,18 @@ async fn install_dependency(
         }
 
         if is_zip {
-            extract_deno_from_zip(&part_path, target_path)?;
-            let _ = fs::remove_file(&part_path);
+            let p = part_path.clone();
+            let t = target_path.to_path_buf();
+            tokio::task::spawn_blocking(move || extract_deno_from_zip(&p, &t))
+                .await
+                .map_err(|e| format!("Extract task failed: {e}"))??;
+            let _ = tokio::fs::remove_file(&part_path).await;
         } else {
             if target_path.exists() {
-                let _ = fs::remove_file(target_path);
+                let _ = tokio::fs::remove_file(target_path).await;
             }
-            fs::rename(&part_path, target_path)
+            tokio::fs::rename(&part_path, target_path)
+                .await
                 .map_err(|e| format!("Atomic install failed for {name}: {e}"))?;
         }
         Ok(())
@@ -229,19 +236,37 @@ pub async fn run_dependency_setup(
         ("deno", DENO_URL, bin_dir.join(exe_name("deno")), None, true),
     ];
 
+    let missing_specs: Vec<(&'static str, &'static str, PathBuf, Option<&'static str>, bool)> = specs
+        .into_iter()
+        .filter(|(name, _, _, _, _)| find_binary(name).is_none())
+        .collect();
+
     let mut errors = Vec::new();
-    for (name, url, target, sha, is_zip) in specs {
-        if find_binary(name).is_none() {
-            emit_status(
-                &app,
-                "downloading",
-                &format!("Downloading {name}..."),
-                vec![],
-            );
-            if let Err(err) = install_dependency(name, url, &target, sha, is_zip).await {
-                errors.push(format!("{name}: {err}"));
+    if !missing_specs.is_empty() {
+        let names: Vec<&str> = missing_specs.iter().map(|s| s.0).collect();
+        emit_status(
+            &app,
+            "downloading",
+            &format!("Downloading {}...", names.join(", ")),
+            vec![],
+        );
+
+        let mut join_set = JoinSet::new();
+        for (name, url, target, sha, is_zip) in missing_specs {
+            join_set.spawn(async move {
+                let res = install_dependency(name, url, &target, sha, is_zip).await;
+                (name, res)
+            });
+        }
+
+        while let Some(joined) = join_set.join_next().await {
+            match joined {
+                Ok((name, Err(err))) => errors.push(format!("{name}: {err}")),
+                Err(e) => errors.push(format!("Task panic: {e}")),
+                Ok((_, Ok(()))) => {}
             }
         }
+        invalidate_bin_cache();
     }
 
     let (all_ok, missing) = check_dependencies_present();
@@ -256,6 +281,7 @@ pub async fn run_dependency_setup(
             #[cfg(target_os = "windows")]
             cmd.creation_flags(CREATE_NO_WINDOW);
             let _ = cmd.output().await;
+            invalidate_bin_cache();
         }
     }
 

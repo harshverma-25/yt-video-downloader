@@ -1,10 +1,41 @@
+use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+use std::time::Duration;
 
 #[cfg(target_os = "windows")]
 const EXE_EXT: &str = ".exe";
 #[cfg(not(target_os = "windows"))]
 const EXE_EXT: &str = "";
+
+static SHARED_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static BIN_CACHE: OnceLock<RwLock<HashMap<String, Option<PathBuf>>>> = OnceLock::new();
+static PATH_ENV_CACHE: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+
+pub fn http_client() -> &'static reqwest::Client {
+    SHARED_HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(300))
+            .user_agent("YT-Video-Downloader/2.0")
+            .build()
+            .expect("failed to build shared HTTP client")
+    })
+}
+
+pub fn invalidate_bin_cache() {
+    if let Some(lock) = BIN_CACHE.get() {
+        if let Ok(mut map) = lock.write() {
+            map.clear();
+        }
+    }
+    if let Some(lock) = PATH_ENV_CACHE.get() {
+        if let Ok(mut cached) = lock.write() {
+            *cached = None;
+        }
+    }
+}
 
 pub fn get_app_dir() -> PathBuf {
     env::current_exe()
@@ -74,14 +105,23 @@ pub fn exe_name(base: &str) -> String {
 }
 
 pub fn find_binary(base: &str) -> Option<PathBuf> {
-    let filename = exe_name(base);
-    for dir in get_bin_dirs() {
-        let candidate = dir.join(&filename);
-        if candidate.is_file() {
-            return Some(candidate);
+    let cache = BIN_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some(hit) = guard.get(base) {
+            return hit.clone();
         }
     }
-    None
+
+    let filename = exe_name(base);
+    let found = get_bin_dirs()
+        .into_iter()
+        .map(|dir| dir.join(&filename))
+        .find(|candidate| candidate.is_file());
+
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(base.to_string(), found.clone());
+    }
+    found
 }
 
 pub fn get_ytdlp_path() -> PathBuf {
@@ -116,17 +156,29 @@ pub fn get_default_download_dir() -> PathBuf {
 }
 
 pub fn build_isolated_path_env() -> String {
+    let cache = PATH_ENV_CACHE.get_or_init(|| RwLock::new(None));
+    if let Ok(guard) = cache.read() {
+        if let Some(ref val) = *guard {
+            return val.clone();
+        }
+    }
+
     let bin_paths: Vec<String> = get_bin_dirs()
         .into_iter()
         .map(|p| p.to_string_lossy().to_string())
         .collect();
     let existing = env::var("PATH").unwrap_or_default();
-    if existing.is_empty() {
+    let built = if existing.is_empty() {
         bin_paths.join(";")
     } else {
         let sep = if cfg!(windows) { ";" } else { ":" };
         format!("{}{sep}{existing}", bin_paths.join(sep))
+    };
+
+    if let Ok(mut guard) = cache.write() {
+        *guard = Some(built.clone());
     }
+    built
 }
 
 #[cfg(test)]

@@ -943,7 +943,7 @@ input:focus {
 .st-processing, .st-converting { color: var(--indigo); }
 .st-finished { color: var(--green); }
 .st-error { color: var(--red); }
-.st-cancelled { color: var(--amber); }
+.st-paused, .st-cancelled { color: var(--amber); }
 
 .row-prog {
   display: flex;

@@ -86,6 +86,11 @@ async fn start_download(
 }
 
 #[tauri::command]
+async fn pause_download(state: State<'_, DownloadManager>, id: u64) -> Result<(), String> {
+    state.pause_download(id).await
+}
+
+#[tauri::command]
 async fn stop_download(state: State<'_, DownloadManager>, id: u64) -> Result<(), String> {
     state.stop_download(id).await
 }
@@ -141,6 +146,7 @@ pub fn run() {
             fetch_playlist,
             fetch_video_meta,
             start_download,
+            pause_download,
             stop_download,
             stop_all_downloads,
             open_folder,

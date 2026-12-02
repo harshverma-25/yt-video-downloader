@@ -38,9 +38,16 @@ pub struct DownloadProgressEvent {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StopReason {
+    None,
+    Paused,
+    Cancelled,
+}
+
 struct ActiveJob {
     pid: Option<u32>,
-    cancelled: bool,
+    stop_reason: StopReason,
 }
 
 #[derive(Clone, Default)]
@@ -53,11 +60,19 @@ impl DownloadManager {
         self.jobs.lock().await.len()
     }
 
+    pub async fn pause_download(&self, id: u64) -> Result<(), String> {
+        self.halt_download(id, StopReason::Paused).await
+    }
+
     pub async fn stop_download(&self, id: u64) -> Result<(), String> {
+        self.halt_download(id, StopReason::Cancelled).await
+    }
+
+    async fn halt_download(&self, id: u64, reason: StopReason) -> Result<(), String> {
         let pid = {
             let mut guard = self.jobs.lock().await;
             if let Some(job) = guard.get_mut(&id) {
-                job.cancelled = true;
+                job.stop_reason = reason;
                 job.pid
             } else {
                 None
@@ -75,7 +90,7 @@ impl DownloadManager {
             let mut guard = self.jobs.lock().await;
             let mut list = Vec::new();
             for job in guard.values_mut() {
-                job.cancelled = true;
+                job.stop_reason = StopReason::Cancelled;
                 if let Some(pid) = job.pid {
                     list.push(pid);
                 }
@@ -141,6 +156,7 @@ fn split_args(raw: &str) -> Vec<String> {
 fn build_ytdlp_args(req: &DownloadRequest, cfg: &AppConfig) -> Vec<String> {
     let mut args = vec![
         "--newline".to_string(),
+        "--continue".to_string(),
         "--no-simulate".to_string(),
         "--progress".to_string(),
         "--progress-template".to_string(),
@@ -278,7 +294,7 @@ async fn run_download_task(
             req.id,
             ActiveJob {
                 pid: child.id(),
-                cancelled: false,
+                stop_reason: StopReason::None,
             },
         );
     }
@@ -304,6 +320,7 @@ async fn run_download_task(
     let mut last_emit = Instant::now() - Duration::from_secs(1);
     let mut last_title = req.link.clone();
     let mut last_size = "-".to_string();
+    let mut last_progress = "0%".to_string();
 
     if let Some(out) = stdout {
         let mut reader = BufReader::new(out).lines();
@@ -313,13 +330,16 @@ async fn run_download_task(
                 if parts.len() >= 6 {
                     let raw_status = parts[0].trim();
                     let size = clean_field(parts[1], &last_size);
-                    let progress = clean_field(parts[2], "0%");
+                    let progress = clean_field(parts[2], &last_progress);
                     let speed = clean_field(parts[3], "-");
                     let eta = clean_field(parts[4], "-");
                     let title = clean_field(parts[5], &last_title);
 
                     if size != "-" {
                         last_size = size.clone();
+                    }
+                    if progress != "0%" {
+                        last_progress = progress.clone();
                     }
                     if !title.is_empty() && title != "NA" {
                         last_title = title.clone();
@@ -379,12 +399,29 @@ async fn run_download_task(
     let _ = stderr_handle.await;
     let status = child.wait().await;
 
-    let was_cancelled = {
+    let stop_reason = {
         let mut guard = jobs.lock().await;
-        guard.remove(&req.id).map(|j| j.cancelled).unwrap_or(false)
+        guard
+            .remove(&req.id)
+            .map(|j| j.stop_reason)
+            .unwrap_or(StopReason::None)
     };
 
-    if was_cancelled {
+    if stop_reason == StopReason::Paused {
+        emit_progress(
+            &app,
+            DownloadProgressEvent {
+                id: req.id,
+                status: "Paused".to_string(),
+                size: last_size,
+                progress: last_progress,
+                speed: "-".to_string(),
+                eta: "-".to_string(),
+                title: last_title,
+                error: None,
+            },
+        );
+    } else if stop_reason == StopReason::Cancelled {
         emit_progress(
             &app,
             DownloadProgressEvent {

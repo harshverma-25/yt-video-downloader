@@ -74,7 +74,15 @@ interface QueueItem {
   size: string;
   progress: string;
   percentNum: number;
-  status: "Queued" | "Downloading" | "Processing" | "Converting" | "Finished" | "ERROR" | "Cancelled";
+  status:
+    | "Queued"
+    | "Downloading"
+    | "Processing"
+    | "Converting"
+    | "Paused"
+    | "Finished"
+    | "ERROR"
+    | "Cancelled";
   speed: string;
   eta: string;
   error: string | null;
@@ -262,6 +270,8 @@ function statusClass(status: QueueItem["status"]): string {
       return "st-finished";
     case "ERROR":
       return "st-error";
+    case "Paused":
+      return "st-paused";
     case "Cancelled":
       return "st-cancelled";
     default:
@@ -284,7 +294,8 @@ function renderQueue() {
         item.status === "Queued" ||
         item.status === "Downloading" ||
         item.status === "Processing" ||
-        item.status === "Converting"
+        item.status === "Converting" ||
+        item.status === "Paused"
       );
     }
     if (queueFilter === "done") {
@@ -318,6 +329,7 @@ function renderQueue() {
     const isRunning =
       item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
     const isDone = item.status === "Finished";
+    const isPaused = item.status === "Paused";
     const isErr = item.status === "ERROR";
     const canRetry = isErr || item.status === "Cancelled";
 
@@ -331,7 +343,12 @@ function renderQueue() {
 
     let actionBtn = "";
     if (isRunning) {
-      actionBtn = `<button class="btn btn-danger btn-xs" data-act="stop" data-id="${item.id}">Stop</button>`;
+      actionBtn = `
+        <button class="btn btn-secondary btn-xs" data-act="pause" data-id="${item.id}">Pause</button>
+        <button class="btn btn-danger btn-xs" data-act="stop" data-id="${item.id}">Stop</button>
+      `;
+    } else if (isPaused) {
+      actionBtn = `<button class="btn btn-secondary btn-xs" data-act="resume" data-id="${item.id}">Resume</button>`;
     } else if (isDone) {
       actionBtn = `<button class="btn btn-secondary btn-xs" data-act="folder" data-id="${item.id}">Open</button>`;
     } else if (canRetry) {
@@ -598,7 +615,7 @@ async function init() {
     if (ev.title && ev.title !== item.link) item.title = ev.title;
     if (ev.error) item.error = ev.error;
 
-    if (item.status === "Finished" || item.status === "ERROR" || item.status === "Cancelled") {
+    if (item.status === "Finished" || item.status === "ERROR" || item.status === "Cancelled" || item.status === "Paused") {
       activeIds.delete(item.id);
       void pumpQueue();
     } else {
@@ -705,8 +722,16 @@ async function init() {
     const item = queue.find((q) => q.id === id);
     if (!item) return;
 
-    if (act === "stop") {
+    if (act === "pause") {
+      void invoke("pause_download", { id });
+    } else if (act === "stop") {
       void invoke("stop_download", { id });
+    } else if (act === "resume") {
+      item.status = "Queued";
+      item.speed = "-";
+      item.eta = "-";
+      item.error = null;
+      void pumpQueue();
     } else if (act === "folder") {
       void invoke("open_folder", { path: item.path });
     } else if (act === "retry") {

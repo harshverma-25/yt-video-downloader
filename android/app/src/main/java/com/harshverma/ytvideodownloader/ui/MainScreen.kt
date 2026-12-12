@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -92,13 +93,13 @@ fun MainScreen(
                         }
                         Column {
                             Text("YT Downloader", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                            Text("v2.0.0 · Android", fontSize = 11.sp, color = TextMuted)
+                            Text("v2.0.0 · Native", fontSize = 11.sp, color = TextMuted)
                         }
                     }
                 },
                 actions = {
                     val (dotColor, statusText) = when (engineState) {
-                        is EngineState.Initializing -> IndigoAccent to "Syncing"
+                        is EngineState.Initializing -> IndigoAccent to "Starting"
                         is EngineState.Ready -> EmeraldReady to "Ready"
                         is EngineState.Error -> AmberWarn to "Error"
                     }
@@ -130,7 +131,7 @@ fun MainScreen(
                         icon = {
                             val icon = when (tab) {
                                 NavTab.DOWNLOADS -> Icons.Rounded.Download
-                                NavTab.PLAYLISTS -> Icons.Rounded.PlaylistPlay
+                                NavTab.PLAYLISTS -> Icons.AutoMirrored.Rounded.PlaylistPlay
                                 NavTab.SETTINGS -> Icons.Rounded.Settings
                             }
                             Icon(icon, contentDescription = tab.label)
@@ -249,17 +250,6 @@ fun MainScreen(
                     settings = settings,
                     onSettingsChange = { settings = it },
                     outputDir = downloadManager.getOutputDir().absolutePath,
-                    isReady = isReady,
-                    onUpdateYtDlp = {
-                        scope.launch {
-                            val res = downloadManager.updateYtDlp()
-                            res.onSuccess { status ->
-                                snackbarHostState.showSnackbar("yt-dlp: $status")
-                            }.onFailure { err ->
-                                snackbarHostState.showSnackbar("Update failed: ${err.message}")
-                            }
-                        }
-                    },
                 )
             }
         }
@@ -289,7 +279,6 @@ private fun DownloadsView(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // URL Input
         OutlinedTextField(
             value = urlInput,
             onValueChange = onUrlChange,
@@ -311,7 +300,6 @@ private fun DownloadsView(
             ),
         )
 
-        // Format + Quality + Download CTA
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -337,7 +325,7 @@ private fun DownloadsView(
             }
 
             Box {
-                val isAudio = selectedPreset == FormatPreset.MP3
+                val isAudio = selectedPreset == FormatPreset.AUDIO
                 Surface(
                     color = SurfaceDark,
                     shape = RoundedCornerShape(8.dp),
@@ -388,7 +376,6 @@ private fun DownloadsView(
             }
         }
 
-        // Queue Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +389,6 @@ private fun DownloadsView(
             }
         }
 
-        // Queue List or Empty State
         if (tasks.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -450,10 +436,12 @@ private fun QueueTaskCard(
     onRetry: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val isRunning = task.status == DownloadStatus.RESOLVING || task.status == DownloadStatus.DOWNLOADING
+    val isRunning = task.status == DownloadStatus.RESOLVING ||
+        task.status == DownloadStatus.DOWNLOADING ||
+        task.status == DownloadStatus.MUXING
     val statusColor = when (task.status) {
         DownloadStatus.DOWNLOADING -> RosePrimary
-        DownloadStatus.RESOLVING -> IndigoAccent
+        DownloadStatus.RESOLVING, DownloadStatus.MUXING -> IndigoAccent
         DownloadStatus.FINISHED -> EmeraldReady
         DownloadStatus.ERROR -> Color(0xFFEF4444)
         DownloadStatus.CANCELLED -> AmberWarn
@@ -520,7 +508,7 @@ private fun QueueTaskCard(
                 }
             }
 
-            if (task.status == DownloadStatus.RESOLVING) {
+            if (task.status == DownloadStatus.RESOLVING || task.status == DownloadStatus.MUXING) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
                     color = IndigoAccent,
@@ -648,38 +636,19 @@ private fun SettingsView(
     settings: AppSettings,
     onSettingsChange: (AppSettings) -> Unit,
     outputDir: String,
-    isReady: Boolean,
-    onUpdateYtDlp: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Settings", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
 
         Surface(color = SurfaceDark, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, BorderSubtle)) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SettingToggle("Ignore Playlist on Single Links", settings.noPlaylistSingle) {
-                    onSettingsChange(settings.copy(noPlaylistSingle = it))
+                SettingToggle("Native 1080p/4K MediaMuxer", settings.preferMuxedHighRes) {
+                    onSettingsChange(settings.copy(preferMuxedHighRes = it))
                 }
-                SettingToggle("Embed Thumbnail", settings.embedThumbnail) {
-                    onSettingsChange(settings.copy(embedThumbnail = it))
-                }
-                SettingToggle("Embed Chapters", settings.embedChapters) {
-                    onSettingsChange(settings.copy(embedChapters = it))
-                }
-                SettingToggle("Skip Sponsors (SponsorBlock)", settings.sponsorBlock) {
-                    onSettingsChange(settings.copy(sponsorBlock = it))
+                SettingToggle("Sanitize Filenames", settings.sanitizeFilenames) {
+                    onSettingsChange(settings.copy(sanitizeFilenames = it))
                 }
             }
-        }
-
-        Button(
-            onClick = onUpdateYtDlp,
-            enabled = isReady,
-            colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated, contentColor = TextPrimary),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Update yt-dlp Engine")
         }
 
         Text("Save folder: $outputDir", fontSize = 11.5.sp, color = TextMuted)
@@ -697,4 +666,3 @@ private fun SettingToggle(label: String, checked: Boolean, onCheckedChange: (Boo
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
-

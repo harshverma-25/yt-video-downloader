@@ -1,25 +1,26 @@
 package com.harshverma.ytvideodownloader.data
 
-enum class FormatPreset(val label: String, val args: List<String>) {
-    BEST("BEST", listOf("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b")),
-    MP4("MP4", listOf("-f", "bv*[vcodec^=avc]+ba[ext=m4a]/b")),
-    MP3("MP3", listOf("--extract-audio", "--audio-format", "mp3", "--audio-quality", "0")),
+enum class FormatPreset(val label: String) {
+    BEST("BEST"),
+    MP4("MP4"),
+    AUDIO("M4A"),
 }
 
-enum class QualityOption(val label: String, val height: String?) {
+enum class QualityOption(val label: String, val height: Int?) {
     BEST("Best", null),
-    Q2160("2160p", "2160"),
-    Q1440("1440p", "1440"),
-    Q1080("1080p", "1080"),
-    Q720("720p", "720"),
-    Q480("480p", "480"),
-    Q360("360p", "360"),
+    Q2160("2160p", 2160),
+    Q1440("1440p", 1440),
+    Q1080("1080p", 1080),
+    Q720("720p", 720),
+    Q480("480p", 480),
+    Q360("360p", 360),
 }
 
 enum class DownloadStatus {
     QUEUED,
     RESOLVING,
     DOWNLOADING,
+    MUXING,
     FINISHED,
     ERROR,
     CANCELLED,
@@ -34,7 +35,6 @@ data class DownloadTask(
     val isSingleTab: Boolean = true,
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val progress: Float = 0f,
-    val etaSeconds: Long = -1L,
     val statusLine: String = "Queued",
     val error: String? = null,
     val thumbnailUrl: String? = null,
@@ -54,10 +54,6 @@ data class PlaylistResult(
 )
 
 data class AppSettings(
-    val updateYtDlpOnLaunch: Boolean = false,
-    val noPlaylistSingle: Boolean = true,
-    val embedThumbnail: Boolean = false,
-    val embedChapters: Boolean = false,
-    val sponsorBlock: Boolean = false,
+    val preferMuxedHighRes: Boolean = true,
+    val sanitizeFilenames: Boolean = true,
 )
-

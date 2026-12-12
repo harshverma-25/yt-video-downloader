@@ -141,11 +141,3 @@ tests/
 node_modules/
 src-tauri/target/
 src-tauri/gen/
-
-# Android
-android/local.properties
-android/.gradle/
-android/build/
-android/app/build/
-android/*.iml
-android/.idea/

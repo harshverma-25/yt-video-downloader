@@ -18,6 +18,10 @@ interface GeneralConfig {
   update_ytdlp: boolean;
   max_concurrent: number;
   no_playlist_single: boolean;
+  embed_thumbnail: boolean;
+  embed_subs: boolean;
+  embed_chapters: boolean;
+  sponsorblock: boolean;
 }
 
 interface AppConfig {
@@ -109,6 +113,7 @@ const queue: QueueItem[] = [];
 const activeIds = new Set<number>();
 let depsReady = false;
 let selectedPreset = "best";
+let selectedQuality = "Best";
 let queueFilter: "all" | "active" | "done" = "all";
 let batchOpen = false;
 let currentPlaylistEntries: PlaylistEntry[] = [];
@@ -130,7 +135,17 @@ const btnBatchToggle = document.getElementById("btn-batch-toggle")!;
 const btnDownloadNow = document.getElementById("btn-download-now") as HTMLButtonElement;
 
 const presetSegmented = document.getElementById("preset-segmented")!;
-const qualitySelect = document.getElementById("quality-select") as HTMLSelectElement;
+const qualityDropdown = document.getElementById("quality-dropdown")!;
+const qualityTrigger = document.getElementById("quality-trigger") as HTMLButtonElement;
+const qualityLabel = document.getElementById("quality-label")!;
+const qualityMenu = document.getElementById("quality-menu")!;
+
+const urlPreview = document.getElementById("url-preview")!;
+const previewThumb = document.getElementById("preview-thumb") as HTMLImageElement;
+const previewTitle = document.getElementById("preview-title")!;
+const previewAuthor = document.getElementById("preview-author")!;
+const btnPreviewPlaylist = document.getElementById("btn-preview-playlist") as HTMLButtonElement;
+const btnPreviewDismiss = document.getElementById("btn-preview-dismiss") as HTMLButtonElement;
 const queueCountEl = document.getElementById("queue-count")!;
 const liveSummaryEl = document.getElementById("live-summary")!;
 const liveSummaryText = document.getElementById("live-summary-text")!;
@@ -140,6 +155,7 @@ const queueListEl = document.getElementById("queue-list")!;
 
 const playlistUrlInput = document.getElementById("playlist-url") as HTMLInputElement;
 const btnFetchPlaylist = document.getElementById("btn-fetch-playlist") as HTMLButtonElement;
+const playlistEmpty = document.getElementById("playlist-empty")!;
 const playlistResultsCard = document.getElementById("playlist-results-card")!;
 const playlistTitleEl = document.getElementById("playlist-title")!;
 const playlistSubtitleEl = document.getElementById("playlist-subtitle")!;
@@ -153,6 +169,10 @@ const setConcurrent = document.getElementById("set-concurrent") as HTMLInputElem
 const setGlobalArgs = document.getElementById("set-global-args") as HTMLInputElement;
 const setUpdateYtdlp = document.getElementById("set-update-ytdlp") as HTMLInputElement;
 const setNoPlaylist = document.getElementById("set-no-playlist") as HTMLInputElement;
+const setEmbedThumb = document.getElementById("set-embed-thumb") as HTMLInputElement;
+const setEmbedSubs = document.getElementById("set-embed-subs") as HTMLInputElement;
+const setEmbedChapters = document.getElementById("set-embed-chapters") as HTMLInputElement;
+const setSponsorblock = document.getElementById("set-sponsorblock") as HTMLInputElement;
 const infoMode = document.getElementById("info-mode")!;
 const infoDataDir = document.getElementById("info-data-dir")!;
 const infoBinDir = document.getElementById("info-bin-dir")!;
@@ -186,7 +206,21 @@ function isAudioPreset(presetName: string): boolean {
 }
 
 function updateQualityState() {
-  qualitySelect.disabled = isAudioPreset(selectedPreset);
+  const isAudio = isAudioPreset(selectedPreset);
+  qualityTrigger.disabled = isAudio;
+  qualityLabel.textContent = isAudio ? "Audio" : selectedQuality;
+  if (isAudio) closeQualityMenu();
+}
+
+function closeQualityMenu() {
+  qualityMenu.classList.add("hidden");
+  qualityTrigger.setAttribute("aria-expanded", "false");
+}
+
+function updatePlaylistDownloadBtn() {
+  const count = selectedPlaylistUrls.size;
+  btnPlDownload.textContent = count > 0 ? `Download Selected (${count})` : "Download Selected";
+  btnPlDownload.disabled = !depsReady || count === 0;
 }
 
 function setDepStatus(state: DepStatusPayload["state"], message: string) {
@@ -207,7 +241,7 @@ function setDepStatus(state: DepStatusPayload["state"], message: string) {
     engineToolsTag.classList.remove("warn");
   }
   btnDownloadNow.disabled = !depsReady;
-  btnPlDownload.disabled = !depsReady;
+  updatePlaylistDownloadBtn();
   refreshSummary();
 }
 
@@ -427,7 +461,8 @@ function renderQueue() {
           </div>
         </div>
         <div class="empty-title">${queue.length === 0 ? "No downloads yet" : "Nothing in this filter"}</div>
-        <div class="empty-sub">Paste a video or playlist link above to begin.</div>
+        <div class="empty-sub">Paste a video or playlist link above, or drop a link anywhere.</div>
+        ${queue.length === 0 ? `<button class="btn btn-secondary btn-xs" data-act="empty-paste" style="margin-top:4px">Paste from Clipboard</button>` : ""}
       </div>`;
     refreshSummary();
     return;
@@ -478,7 +513,7 @@ function renderQueue() {
 }
 
 function enqueueItem(link: string, title: string, isSingleTab: boolean) {
-  const quality = isAudioPreset(selectedPreset) ? "Audio" : qualitySelect.value || "Best";
+  const quality = isAudioPreset(selectedPreset) ? "Audio" : selectedQuality || "Best";
   const item: QueueItem = {
     id: nextId++,
     link,
@@ -594,12 +629,57 @@ async function collectAndEnqueue(autoStart: boolean) {
 
   quickUrlInput.value = "";
   batchUrlsInput.value = "";
+  hidePreview();
   if (autoStart) {
     await pumpQueue();
   } else {
     renderQueue();
     showToast(`Added ${rawLines.length} item(s) to queue`);
   }
+}
+
+let previewTimer: number | undefined;
+let lastPreviewUrl = "";
+
+function hidePreview() {
+  lastPreviewUrl = "";
+  urlPreview.classList.add("hidden");
+  btnPreviewPlaylist.classList.add("hidden");
+}
+
+function schedulePreview(raw: string) {
+  clearTimeout(previewTimer);
+  const cleaned = cleanUrlLocal(raw);
+  if (!cleaned || (!cleaned.startsWith("http://") && !cleaned.startsWith("https://"))) {
+    hidePreview();
+    return;
+  }
+  if (cleaned === lastPreviewUrl) return;
+
+  previewTimer = window.setTimeout(() => {
+    lastPreviewUrl = cleaned;
+    const hasPlaylist = isPlaylistUrlLocal(cleaned);
+    btnPreviewPlaylist.classList.toggle("hidden", !hasPlaylist);
+
+    void invoke<VideoMeta | null>("fetch_video_meta", { url: cleaned }).then((meta) => {
+      if (cleanUrlLocal(quickUrlInput.value) !== cleaned) return;
+      if (!meta) {
+        if (hasPlaylist) {
+          previewThumb.removeAttribute("src");
+          previewTitle.textContent = "YouTube Playlist Link";
+          previewAuthor.textContent = "Click Open Playlist to inspect & select tracks";
+          urlPreview.classList.remove("hidden");
+        } else {
+          hidePreview();
+        }
+        return;
+      }
+      if (meta.thumbnail_url) previewThumb.src = meta.thumbnail_url;
+      previewTitle.textContent = meta.title;
+      previewAuthor.textContent = meta.author || "Ready to download";
+      urlPreview.classList.remove("hidden");
+    });
+  }, 320);
 }
 
 function renderPlaylistTable() {
@@ -619,6 +699,7 @@ function renderPlaylistTable() {
     playlistBody.appendChild(tr);
   }
   plMasterCheck.checked = visible.length > 0 && visible.every((e) => selectedPlaylistUrls.has(e.url));
+  updatePlaylistDownloadBtn();
 }
 
 async function handleFetchPlaylist(urlOverride?: string) {
@@ -638,6 +719,7 @@ async function handleFetchPlaylist(urlOverride?: string) {
     playlistSubtitleEl.textContent = `· ${info.entries.length} videos`;
     playlistFilterInput.value = "";
     renderPlaylistTable();
+    playlistEmpty.classList.add("hidden");
     playlistResultsCard.classList.remove("hidden");
     switchView("playlists");
   } catch (err) {
@@ -665,6 +747,10 @@ async function init() {
   setGlobalArgs.value = config.general.global_args || "";
   setUpdateYtdlp.checked = config.general.update_ytdlp;
   setNoPlaylist.checked = config.general.no_playlist_single;
+  setEmbedThumb.checked = config.general.embed_thumbnail;
+  setEmbedSubs.checked = config.general.embed_subs;
+  setEmbedChapters.checked = config.general.embed_chapters;
+  setSponsorblock.checked = config.general.sponsorblock;
 
   const presetNames = Object.keys(config.presets);
   selectedPreset = presetNames[config.general.current_preset] || presetNames[0] || "best";
@@ -701,10 +787,42 @@ async function init() {
     void invoke("save_config", { cfg: config });
   });
 
-  qualitySelect.innerHTML = QUALITY_OPTIONS.map((q) => `<option value="${q}">${q}</option>`).join("");
-  if (QUALITY_OPTIONS[config.general.current_quality]) {
-    qualitySelect.selectedIndex = config.general.current_quality;
-  }
+  selectedQuality = QUALITY_OPTIONS[config.general.current_quality] || "Best";
+
+  const renderQualityMenu = () => {
+    qualityMenu.innerHTML = QUALITY_OPTIONS.map(
+      (q) =>
+        `<button type="button" class="dropdown-opt ${q === selectedQuality ? "selected" : ""}" data-quality="${q}" role="option">${q}</button>`
+    ).join("");
+  };
+  renderQualityMenu();
+
+  qualityTrigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (qualityTrigger.disabled) return;
+    const isOpen = !qualityMenu.classList.contains("hidden");
+    qualityMenu.classList.toggle("hidden", isOpen);
+    qualityTrigger.setAttribute("aria-expanded", String(!isOpen));
+  });
+
+  qualityMenu.addEventListener("click", (e) => {
+    const opt = (e.target as HTMLElement).closest(".dropdown-opt") as HTMLElement | null;
+    if (!opt) return;
+    selectedQuality = opt.dataset.quality || "Best";
+    qualityLabel.textContent = selectedQuality;
+    renderQualityMenu();
+    closeQualityMenu();
+    const idx = QUALITY_OPTIONS.indexOf(selectedQuality);
+    if (idx !== -1) {
+      config.general.current_quality = idx;
+      void invoke("save_config", { cfg: config });
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!qualityDropdown.contains(e.target as Node)) closeQualityMenu();
+  });
+
   updateQualityState();
   renderQueue();
 
@@ -758,14 +876,61 @@ async function init() {
     });
   });
 
-  // URL & Batch
-  document.getElementById("btn-paste")!.addEventListener("click", async () => {
+  const pasteToInput = async () => {
     try {
       const text = await navigator.clipboard.readText();
       quickUrlInput.value = text;
       quickUrlInput.focus();
+      schedulePreview(text);
     } catch {
       showToast("Clipboard access denied");
+    }
+  };
+
+  // URL & Batch
+  document.getElementById("btn-paste")!.addEventListener("click", () => void pasteToInput());
+  quickUrlInput.addEventListener("input", () => schedulePreview(quickUrlInput.value));
+  btnPreviewDismiss.addEventListener("click", hidePreview);
+  btnPreviewPlaylist.addEventListener("click", () => {
+    const cleaned = cleanUrlLocal(quickUrlInput.value);
+    if (cleaned) {
+      hidePreview();
+      void handleFetchPlaylist(cleaned);
+    }
+  });
+
+  // Global Ctrl+V on Downloads view
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+      const activeEl = document.activeElement;
+      const isTyping = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+      const downloadsActive = document.getElementById("view-downloader")?.classList.contains("active");
+      if (!isTyping && downloadsActive) {
+        quickUrlInput.focus();
+      }
+    }
+  });
+
+  // Drag-and-drop URLs onto window
+  const shellEl = document.querySelector(".shell")!;
+  shellEl.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    shellEl.classList.add("drag-over");
+  });
+  shellEl.addEventListener("dragleave", (e) => {
+    if ((e as DragEvent).relatedTarget === null) shellEl.classList.remove("drag-over");
+  });
+  shellEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    shellEl.classList.remove("drag-over");
+    const dt = (e as DragEvent).dataTransfer;
+    const dropped = dt?.getData("text/uri-list") || dt?.getData("text/plain") || "";
+    const cleaned = cleanUrlLocal(dropped);
+    if (cleaned) {
+      switchView("downloader");
+      quickUrlInput.value = cleaned;
+      schedulePreview(cleaned);
+      showToast("Link loaded");
     }
   });
 
@@ -805,11 +970,6 @@ async function init() {
     void invoke("open_folder", { path: outputPathInput.value });
   });
 
-  qualitySelect.addEventListener("change", () => {
-    config.general.current_quality = qualitySelect.selectedIndex;
-    void invoke("save_config", { cfg: config });
-  });
-
   btnStopAll.addEventListener("click", async () => {
     for (const item of queue) {
       if (item.status === "Queued") item.status = "Cancelled";
@@ -827,10 +987,22 @@ async function init() {
   });
 
   queueListEl.addEventListener("click", (e) => {
+    const errEl = (e.target as HTMLElement).closest(".row-error") as HTMLElement | null;
+    if (errEl?.textContent) {
+      void navigator.clipboard.writeText(errEl.textContent).then(() => {
+        showToast("Error details copied to clipboard");
+      });
+      return;
+    }
+
     const target = (e.target as HTMLElement).closest("button");
     if (!target) return;
-    const id = Number(target.dataset.id);
     const act = target.dataset.act;
+    if (act === "empty-paste") {
+      void pasteToInput();
+      return;
+    }
+    const id = Number(target.dataset.id);
     const item = queue.find((q) => q.id === id);
     if (!item) return;
 
@@ -874,6 +1046,7 @@ async function init() {
     const url = cb.dataset.url!;
     if (cb.checked) selectedPlaylistUrls.add(url);
     else selectedPlaylistUrls.delete(url);
+    updatePlaylistDownloadBtn();
   });
 
   plMasterCheck.addEventListener("change", () => {
@@ -918,6 +1091,10 @@ async function init() {
     config.general.global_args = setGlobalArgs.value.trim();
     config.general.update_ytdlp = setUpdateYtdlp.checked;
     config.general.no_playlist_single = setNoPlaylist.checked;
+    config.general.embed_thumbnail = setEmbedThumb.checked;
+    config.general.embed_subs = setEmbedSubs.checked;
+    config.general.embed_chapters = setEmbedChapters.checked;
+    config.general.sponsorblock = setSponsorblock.checked;
     await invoke("save_config", { cfg: config });
     showToast("Settings saved");
   });

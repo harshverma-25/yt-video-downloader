@@ -209,6 +209,21 @@ fn build_ytdlp_args(req: &DownloadRequest, cfg: &AppConfig) -> Vec<String> {
         args.extend(split_args(&cfg.general.global_args));
     }
 
+    if cfg.general.embed_thumbnail {
+        args.push("--embed-thumbnail".to_string());
+    }
+    if cfg.general.embed_subs {
+        args.push("--write-subs".to_string());
+        args.push("--embed-subs".to_string());
+    }
+    if cfg.general.embed_chapters {
+        args.push("--embed-chapters".to_string());
+    }
+    if cfg.general.sponsorblock {
+        args.push("--sponsorblock-remove".to_string());
+        args.push("default".to_string());
+    }
+
     args.push("--".to_string());
     args.push(req.link.clone());
     args

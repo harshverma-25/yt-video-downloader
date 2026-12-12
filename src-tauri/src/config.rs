@@ -14,6 +14,10 @@ pub struct GeneralConfig {
     pub update_ytdlp: bool,
     pub max_concurrent: usize,
     pub no_playlist_single: bool,
+    pub embed_thumbnail: bool,
+    pub embed_subs: bool,
+    pub embed_chapters: bool,
+    pub sponsorblock: bool,
 }
 
 impl Default for GeneralConfig {
@@ -26,6 +30,10 @@ impl Default for GeneralConfig {
             update_ytdlp: true,
             max_concurrent: 3,
             no_playlist_single: true,
+            embed_thumbnail: false,
+            embed_subs: false,
+            embed_chapters: false,
+            sponsorblock: false,
         }
     }
 }

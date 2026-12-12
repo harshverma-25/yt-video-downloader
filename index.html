@@ -117,6 +117,16 @@
               </div>
             </div>
 
+            <div id="url-preview" class="url-preview hidden">
+              <img id="preview-thumb" class="preview-thumb" src="" alt="" />
+              <div class="preview-meta">
+                <div id="preview-title" class="preview-title"></div>
+                <div id="preview-author" class="preview-author"></div>
+              </div>
+              <button id="btn-preview-playlist" class="btn btn-secondary btn-xs hidden">Open Playlist</button>
+              <button id="btn-preview-dismiss" class="btn btn-ghost btn-xs" title="Dismiss preview">✕</button>
+            </div>
+
             <div class="options-bar">
               <div class="opt-group">
                 <span class="opt-label">Format</span>
@@ -124,8 +134,16 @@
               </div>
 
               <div class="opt-group">
-                <label class="opt-label" for="quality-select">Quality</label>
-                <select id="quality-select" class="dark-select"></select>
+                <span class="opt-label">Quality</span>
+                <div id="quality-dropdown" class="dropdown">
+                  <button id="quality-trigger" class="dropdown-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="quality-label">Best</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+                  <div id="quality-menu" class="dropdown-menu hidden" role="listbox"></div>
+                </div>
               </div>
 
               <div class="opt-group opt-right">
@@ -199,6 +217,28 @@
                 />
               </div>
               <button id="btn-fetch-playlist" class="btn btn-primary btn-sm">Fetch Playlist</button>
+            </div>
+          </div>
+
+          <div id="playlist-empty" class="queue-zone">
+            <div class="queue-list">
+              <div class="queue-empty">
+                <div class="empty-orb">
+                  <div class="empty-ring"></div>
+                  <div class="empty-icon-box">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <line x1="8" y1="6" x2="21" y2="6" />
+                      <line x1="8" y1="12" x2="21" y2="12" />
+                      <line x1="8" y1="18" x2="21" y2="18" />
+                      <line x1="3" y1="6" x2="3.01" y2="6" />
+                      <line x1="3" y1="12" x2="3.01" y2="12" />
+                      <line x1="3" y1="18" x2="3.01" y2="18" />
+                    </svg>
+                  </div>
+                </div>
+                <div class="empty-title">No playlist loaded</div>
+                <div class="empty-sub">Paste a YouTube playlist URL above and click Fetch Playlist.</div>
+              </div>
             </div>
           </div>
 
@@ -288,6 +328,38 @@
                   <div class="setting-desc">Ignore playlist query parameters when pasting single watch links.</div>
                 </div>
                 <input id="set-no-playlist" type="checkbox" />
+              </label>
+
+              <label class="setting-row clickable">
+                <div>
+                  <div class="setting-name">Embed Thumbnail</div>
+                  <div class="setting-desc">Write video cover artwork directly into downloaded media files.</div>
+                </div>
+                <input id="set-embed-thumb" type="checkbox" />
+              </label>
+
+              <label class="setting-row clickable">
+                <div>
+                  <div class="setting-name">Embed Subtitles</div>
+                  <div class="setting-desc">Download and embed available subtitles into the video container.</div>
+                </div>
+                <input id="set-embed-subs" type="checkbox" />
+              </label>
+
+              <label class="setting-row clickable">
+                <div>
+                  <div class="setting-name">Embed Chapters</div>
+                  <div class="setting-desc">Include YouTube chapter markers inside supported containers.</div>
+                </div>
+                <input id="set-embed-chapters" type="checkbox" />
+              </label>
+
+              <label class="setting-row clickable">
+                <div>
+                  <div class="setting-name">Skip Sponsors (SponsorBlock)</div>
+                  <div class="setting-desc">Automatically remove sponsor segments from downloaded videos.</div>
+                </div>
+                <input id="set-sponsorblock" type="checkbox" />
               </label>
             </div>
 

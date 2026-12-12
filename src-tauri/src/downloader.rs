@@ -338,7 +338,9 @@ async fn run_download_task(
                     if size != "-" {
                         last_size = size.clone();
                     }
-                    if progress != "0%" {
+                    if raw_status == "finished" {
+                        last_progress = "0%".to_string();
+                    } else if progress != "0%" {
                         last_progress = progress.clone();
                     }
                     if !title.is_empty() && title != "NA" {

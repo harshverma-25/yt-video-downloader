@@ -145,6 +145,7 @@ const playlistSubtitleEl = document.getElementById("playlist-subtitle")!;
 const playlistFilterInput = document.getElementById("playlist-filter") as HTMLInputElement;
 const playlistBody = document.getElementById("playlist-body")!;
 const plMasterCheck = document.getElementById("pl-master-check") as HTMLInputElement;
+const btnPlDownload = document.getElementById("btn-pl-download") as HTMLButtonElement;
 
 const outputPathInput = document.getElementById("output-path") as HTMLInputElement;
 const setConcurrent = document.getElementById("set-concurrent") as HTMLInputElement;
@@ -205,6 +206,7 @@ function setDepStatus(state: DepStatusPayload["state"], message: string) {
     engineToolsTag.classList.remove("warn");
   }
   btnDownloadNow.disabled = !depsReady;
+  btnPlDownload.disabled = !depsReady;
   refreshSummary();
 }
 
@@ -287,6 +289,105 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function buildActionButtonsHtml(item: QueueItem): string {
+  const isRunning =
+    item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+  const isDone = item.status === "Finished";
+  const isPaused = item.status === "Paused";
+  const canRetry = item.status === "ERROR" || item.status === "Cancelled";
+
+  let actionBtn = "";
+  if (isRunning) {
+    actionBtn = `
+      <button class="btn btn-secondary btn-xs" data-act="pause" data-id="${item.id}">Pause</button>
+      <button class="btn btn-danger btn-xs" data-act="stop" data-id="${item.id}">Stop</button>
+    `;
+  } else if (isPaused) {
+    actionBtn = `<button class="btn btn-secondary btn-xs" data-act="resume" data-id="${item.id}">Resume</button>`;
+  } else if (isDone) {
+    actionBtn = `<button class="btn btn-secondary btn-xs" data-act="folder" data-id="${item.id}">Open</button>`;
+  } else if (canRetry) {
+    actionBtn = `<button class="btn btn-secondary btn-xs" data-act="retry" data-id="${item.id}">Retry</button>`;
+  }
+
+  return `${actionBtn}${!isRunning ? `<button class="btn btn-ghost btn-xs" data-act="remove" data-id="${item.id}" title="Remove">✕</button>` : ""}`;
+}
+
+function buildRowSubHtml(item: QueueItem): string {
+  const isRunning =
+    item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+  const isErr = item.status === "ERROR";
+  if (isErr && item.error) {
+    return `<div class="row-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</div>`;
+  }
+  const metaParts = [item.preset.toUpperCase(), item.quality];
+  if (item.author) metaParts.unshift(item.author);
+  if (item.size !== "-") metaParts.push(item.size);
+  if (isRunning && item.eta !== "-") metaParts.push(`ETA ${item.eta}`);
+  return `<div class="row-sub">
+    <span class="status-label ${statusClass(item.status)}">${escapeHtml(item.status)}</span>
+    <span>·</span>
+    <span>${metaParts.map(escapeHtml).join(" · ")}</span>
+  </div>`;
+}
+
+function updateQueueRow(item: QueueItem) {
+  const row = queueListEl.querySelector(`.queue-row[data-row-id="${item.id}"]`) as HTMLElement | null;
+  if (!row) {
+    renderQueue();
+    return;
+  }
+
+  const isRunning =
+    item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+  const isDone = item.status === "Finished";
+  const isErr = item.status === "ERROR";
+
+  // Update thumbnail only when transitioning from placeholder to real image
+  const thumbBox = row.querySelector(".thumb-box");
+  if (thumbBox && item.thumbnail && !thumbBox.querySelector("img")) {
+    thumbBox.innerHTML = `<img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />`;
+  }
+
+  const titleEl = row.querySelector(".row-title") as HTMLElement | null;
+  if (titleEl && titleEl.textContent !== item.title) {
+    titleEl.textContent = item.title;
+    titleEl.title = item.title;
+  }
+
+  const infoEl = row.querySelector(".row-info");
+  if (infoEl) {
+    const subContainer = infoEl.querySelector(".row-sub, .row-error");
+    if (subContainer) {
+      subContainer.outerHTML = buildRowSubHtml(item);
+    }
+  }
+
+  const progSpans = row.querySelectorAll(".prog-meta span");
+  if (progSpans.length >= 2) {
+    progSpans[0].textContent = isRunning ? item.speed : isDone ? "Saved" : "";
+    progSpans[1].textContent = item.progress;
+  }
+
+  const fillEl = row.querySelector(".prog-fill") as HTMLElement | null;
+  if (fillEl) {
+    fillEl.style.width = `${item.percentNum}%`;
+    fillEl.className = `prog-fill ${isDone ? "done" : isErr ? "err" : isRunning ? "active" : ""}`;
+  }
+
+  // Only replace action buttons if status group changed, preserving click targets
+  const btnMode = isRunning ? "running" : item.status;
+  if (row.dataset.btnMode !== btnMode) {
+    row.dataset.btnMode = btnMode;
+    const btnsEl = row.querySelector(".row-btns");
+    if (btnsEl) {
+      btnsEl.innerHTML = buildActionButtonsHtml(item);
+    }
+  }
+
+  refreshSummary();
+}
+
 function renderQueue() {
   const filtered = queue.filter((item) => {
     if (queueFilter === "active") {
@@ -329,31 +430,12 @@ function renderQueue() {
     const isRunning =
       item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
     const isDone = item.status === "Finished";
-    const isPaused = item.status === "Paused";
     const isErr = item.status === "ERROR";
-    const canRetry = isErr || item.status === "Cancelled";
 
     const row = document.createElement("div");
     row.className = "queue-row";
-
-    const metaParts = [item.preset.toUpperCase(), item.quality];
-    if (item.author) metaParts.unshift(item.author);
-    if (item.size !== "-") metaParts.push(item.size);
-    if (isRunning && item.eta !== "-") metaParts.push(`ETA ${item.eta}`);
-
-    let actionBtn = "";
-    if (isRunning) {
-      actionBtn = `
-        <button class="btn btn-secondary btn-xs" data-act="pause" data-id="${item.id}">Pause</button>
-        <button class="btn btn-danger btn-xs" data-act="stop" data-id="${item.id}">Stop</button>
-      `;
-    } else if (isPaused) {
-      actionBtn = `<button class="btn btn-secondary btn-xs" data-act="resume" data-id="${item.id}">Resume</button>`;
-    } else if (isDone) {
-      actionBtn = `<button class="btn btn-secondary btn-xs" data-act="folder" data-id="${item.id}">Open</button>`;
-    } else if (canRetry) {
-      actionBtn = `<button class="btn btn-secondary btn-xs" data-act="retry" data-id="${item.id}">Retry</button>`;
-    }
+    row.dataset.rowId = String(item.id);
+    row.dataset.btnMode = isRunning ? "running" : item.status;
 
     const thumbHtml = item.thumbnail
       ? `<img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />`
@@ -364,15 +446,7 @@ function renderQueue() {
 
       <div class="row-info">
         <div class="row-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-        ${
-          isErr && item.error
-            ? `<div class="row-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</div>`
-            : `<div class="row-sub">
-                <span class="status-label ${statusClass(item.status)}">${escapeHtml(item.status)}</span>
-                <span>·</span>
-                <span>${metaParts.map(escapeHtml).join(" · ")}</span>
-              </div>`
-        }
+        ${buildRowSubHtml(item)}
       </div>
 
       <div class="row-prog">
@@ -386,8 +460,7 @@ function renderQueue() {
       </div>
 
       <div class="row-btns">
-        ${actionBtn}
-        ${!isRunning ? `<button class="btn btn-ghost btn-xs" data-act="remove" data-id="${item.id}" title="Remove">✕</button>` : ""}
+        ${buildActionButtonsHtml(item)}
       </div>
     `;
     queueListEl.appendChild(row);
@@ -424,12 +497,15 @@ function enqueueItem(link: string, title: string, isSingleTab: boolean) {
     if (meta.title && item.title === item.link) item.title = meta.title;
     if (meta.author) item.author = meta.author;
     if (meta.thumbnail_url) item.thumbnail = meta.thumbnail_url;
-    renderQueue();
+    updateQueueRow(item);
   });
 }
 
 async function pumpQueue() {
-  if (!depsReady) return;
+  if (!depsReady) {
+    showToast("Backend tools are still syncing, please wait...");
+    return;
+  }
   const maxConc = Math.max(1, Math.min(6, config.general.max_concurrent || 3));
   while (activeIds.size < maxConc) {
     const nextItem = queue.find((q) => q.status === "Queued");
@@ -462,7 +538,12 @@ async function collectAndEnqueue(autoStart: boolean) {
       if (l.trim()) rawLines.push(l.trim());
     }
   }
-  if (rawLines.length === 0) return;
+  if (rawLines.length === 0) {
+    if (batchOpen) batchUrlsInput.focus();
+    else quickUrlInput.focus();
+    showToast("Paste a video or playlist URL first");
+    return;
+  }
 
   if (rawLines.length === 1) {
     const cleaned = await invoke<string>("clean_url", { raw: rawLines[0] });
@@ -617,9 +698,10 @@ async function init() {
 
     if (item.status === "Finished" || item.status === "ERROR" || item.status === "Cancelled" || item.status === "Paused") {
       activeIds.delete(item.id);
+      updateQueueRow(item);
       void pumpQueue();
     } else {
-      renderQueue();
+      updateQueueRow(item);
     }
   });
 

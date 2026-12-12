@@ -386,12 +386,14 @@ h2 {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 0.28s var(--ease), opacity 0.22s ease;
+  visibility: hidden;
+  transition: grid-template-rows 0.28s var(--ease), opacity 0.22s ease, visibility 0.28s;
 }
 
 .batch-drawer.open {
   grid-template-rows: 1fr;
   opacity: 1;
+  visibility: visible;
 }
 
 .batch-drawer-inner {

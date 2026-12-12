@@ -154,9 +154,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { .. } = event {
                 let mgr = window.state::<DownloadManager>().inner().clone();
-                tauri::async_runtime::spawn(async move {
-                    mgr.stop_all().await;
-                });
+                tauri::async_runtime::block_on(mgr.stop_all());
             }
         })
         .run(tauri::generate_context!())

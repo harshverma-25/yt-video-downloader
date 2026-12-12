@@ -163,6 +163,8 @@ fn build_ytdlp_args(req: &DownloadRequest, cfg: &AppConfig) -> Vec<String> {
         "%(progress.status)s__SEP__%(progress._total_bytes_estimate_str)s__SEP__%(progress._percent_str)s__SEP__%(progress._speed_str)s__SEP__%(progress._eta_str)s__SEP__%(info.title)s".to_string(),
         "-N".to_string(),
         "8".to_string(),
+        "--socket-timeout".to_string(),
+        "15".to_string(),
         "--buffer-size".to_string(),
         "1024k".to_string(),
         "--http-chunk-size".to_string(),
@@ -298,6 +300,20 @@ async fn run_download_task(
             },
         );
     }
+
+    emit_progress(
+        &app,
+        DownloadProgressEvent {
+            id: req.id,
+            status: "Resolving".to_string(),
+            size: "-".to_string(),
+            progress: "0%".to_string(),
+            speed: "Connecting...".to_string(),
+            eta: "-".to_string(),
+            title: req.link.clone(),
+            error: None,
+        },
+    );
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();

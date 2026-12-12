@@ -941,6 +941,7 @@ input:focus {
 }
 
 .st-queued { color: var(--text-3); }
+.st-resolving { color: var(--indigo); }
 .st-downloading { color: var(--rose); }
 .st-processing, .st-converting { color: var(--indigo); }
 .st-finished { color: var(--green); }
@@ -985,6 +986,17 @@ input:focus {
   inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
   animation: sweep 1.2s var(--ease) infinite;
+}
+
+.prog-fill.indeterminate {
+  width: 38% !important;
+  background: linear-gradient(90deg, var(--indigo), var(--rose));
+  animation: indeterminateSlide 1.15s var(--ease) infinite;
+}
+
+@keyframes indeterminateSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
 }
 
 @keyframes sweep {

@@ -76,6 +76,7 @@ interface QueueItem {
   percentNum: number;
   status:
     | "Queued"
+    | "Resolving"
     | "Downloading"
     | "Processing"
     | "Converting"
@@ -262,6 +263,8 @@ function parsePercent(p: string): number {
 
 function statusClass(status: QueueItem["status"]): string {
   switch (status) {
+    case "Resolving":
+      return "st-resolving";
     case "Downloading":
       return "st-downloading";
     case "Processing":
@@ -289,9 +292,17 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function isItemRunning(status: QueueItem["status"]): boolean {
+  return (
+    status === "Resolving" ||
+    status === "Downloading" ||
+    status === "Processing" ||
+    status === "Converting"
+  );
+}
+
 function buildActionButtonsHtml(item: QueueItem): string {
-  const isRunning =
-    item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+  const isRunning = isItemRunning(item.status);
   const isDone = item.status === "Finished";
   const isPaused = item.status === "Paused";
   const canRetry = item.status === "ERROR" || item.status === "Cancelled";
@@ -314,8 +325,7 @@ function buildActionButtonsHtml(item: QueueItem): string {
 }
 
 function buildRowSubHtml(item: QueueItem): string {
-  const isRunning =
-    item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+  const isRunning = isItemRunning(item.status);
   const isErr = item.status === "ERROR";
   if (isErr && item.error) {
     return `<div class="row-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</div>`;
@@ -338,10 +348,10 @@ function updateQueueRow(item: QueueItem) {
     return;
   }
 
-  const isRunning =
-    item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+  const isRunning = isItemRunning(item.status);
   const isDone = item.status === "Finished";
   const isErr = item.status === "ERROR";
+  const isIndeterminate = item.status === "Resolving" || (item.status === "Downloading" && item.percentNum === 0);
 
   // Update thumbnail only when transitioning from placeholder to real image
   const thumbBox = row.querySelector(".thumb-box");
@@ -371,8 +381,8 @@ function updateQueueRow(item: QueueItem) {
 
   const fillEl = row.querySelector(".prog-fill") as HTMLElement | null;
   if (fillEl) {
-    fillEl.style.width = `${item.percentNum}%`;
-    fillEl.className = `prog-fill ${isDone ? "done" : isErr ? "err" : isRunning ? "active" : ""}`;
+    fillEl.style.width = isIndeterminate ? "38%" : `${item.percentNum}%`;
+    fillEl.className = `prog-fill ${isDone ? "done" : isErr ? "err" : isIndeterminate ? "indeterminate" : isRunning ? "active" : ""}`;
   }
 
   // Only replace action buttons if status group changed, preserving click targets
@@ -393,9 +403,7 @@ function renderQueue() {
     if (queueFilter === "active") {
       return (
         item.status === "Queued" ||
-        item.status === "Downloading" ||
-        item.status === "Processing" ||
-        item.status === "Converting" ||
+        isItemRunning(item.status) ||
         item.status === "Paused"
       );
     }
@@ -427,10 +435,10 @@ function renderQueue() {
 
   queueListEl.innerHTML = "";
   for (const item of filtered) {
-    const isRunning =
-      item.status === "Downloading" || item.status === "Processing" || item.status === "Converting";
+    const isRunning = isItemRunning(item.status);
     const isDone = item.status === "Finished";
     const isErr = item.status === "ERROR";
+    const isIndeterminate = item.status === "Resolving" || (item.status === "Downloading" && item.percentNum === 0);
 
     const row = document.createElement("div");
     row.className = "queue-row";
@@ -455,7 +463,7 @@ function renderQueue() {
           <span>${escapeHtml(item.progress)}</span>
         </div>
         <div class="prog-track">
-          <div class="prog-fill ${isDone ? "done" : isErr ? "err" : isRunning ? "active" : ""}" style="width:${item.percentNum}%"></div>
+          <div class="prog-fill ${isDone ? "done" : isErr ? "err" : isIndeterminate ? "indeterminate" : isRunning ? "active" : ""}" style="width:${isIndeterminate ? "38%" : `${item.percentNum}%`}"></div>
         </div>
       </div>
 
@@ -501,33 +509,56 @@ function enqueueItem(link: string, title: string, isSingleTab: boolean) {
   });
 }
 
+function cleanUrlLocal(raw: string): string {
+  const trimmed = raw.trim().replace(/^['"`]+|['"`]+$/g, "");
+  if (!trimmed) return "";
+  const m = trimmed.match(/https?:\/\/[^\s'"`<>]+/);
+  return m ? m[0].replace(/[)\]}>.,;'"]+$/, "") : trimmed;
+}
+
+function isPlaylistUrlLocal(url: string): boolean {
+  const lower = url.toLowerCase();
+  return lower.includes("list=") || lower.includes("/playlist");
+}
+
 async function pumpQueue() {
   if (!depsReady) {
     showToast("Backend tools are still syncing, please wait...");
     return;
   }
   const maxConc = Math.max(1, Math.min(6, config.general.max_concurrent || 3));
+  const toStart: QueueItem[] = [];
   while (activeIds.size < maxConc) {
     const nextItem = queue.find((q) => q.status === "Queued");
     if (!nextItem) break;
 
-    nextItem.status = "Downloading";
+    nextItem.status = "Resolving";
+    nextItem.speed = "Starting...";
     nextItem.error = null;
     activeIds.add(nextItem.id);
-
-    await invoke("start_download", {
-      req: {
-        id: nextItem.id,
-        link: nextItem.link,
-        path: nextItem.path,
-        preset: nextItem.preset,
-        quality: nextItem.quality === "Audio" ? "N/A" : nextItem.quality,
-        is_single_tab: nextItem.isSingleTab,
-      },
-      cfg: config,
-    });
+    toStart.push(nextItem);
   }
-  renderQueue();
+
+  if (toStart.length > 0) {
+    renderQueue();
+    await Promise.all(
+      toStart.map((item) =>
+        invoke("start_download", {
+          req: {
+            id: item.id,
+            link: item.link,
+            path: item.path,
+            preset: item.preset,
+            quality: item.quality === "Audio" ? "N/A" : item.quality,
+            is_single_tab: item.isSingleTab,
+          },
+          cfg: config,
+        })
+      )
+    );
+  } else {
+    renderQueue();
+  }
 }
 
 async function collectAndEnqueue(autoStart: boolean) {
@@ -546,10 +577,9 @@ async function collectAndEnqueue(autoStart: boolean) {
   }
 
   if (rawLines.length === 1) {
-    const cleaned = await invoke<string>("clean_url", { raw: rawLines[0] });
+    const cleaned = cleanUrlLocal(rawLines[0]);
     if (!cleaned) return;
-    const isPl = await invoke<boolean>("check_is_playlist", { raw: cleaned });
-    if (isPl && !cleaned.includes("watch?")) {
+    if (isPlaylistUrlLocal(cleaned) && !cleaned.includes("watch?")) {
       quickUrlInput.value = "";
       await handleFetchPlaylist(cleaned);
       return;
@@ -557,7 +587,7 @@ async function collectAndEnqueue(autoStart: boolean) {
     enqueueItem(cleaned, cleaned, true);
   } else {
     for (const raw of rawLines) {
-      const cleaned = await invoke<string>("clean_url", { raw });
+      const cleaned = cleanUrlLocal(raw);
       if (cleaned) enqueueItem(cleaned, cleaned, true);
     }
   }

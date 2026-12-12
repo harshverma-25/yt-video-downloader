@@ -45,16 +45,17 @@ No Python, Node.js, or development tools required. Standalone 64-bit Windows bui
 
 ---
 
-## Features (v2.0.0)
+## Features (v2.1.0)
 
 - **Native Tauri v2 + Rust Core**: ~5 MB standalone binary with instant startup, async Tokio process management, and zero console window flicker.
-- **High-Effect Dark UI**: Smooth transitions, segmented format selector (`BEST`, `MP4`, `MP3`), live thumbnail & channel previews, and queue filters (`All`, `Active`, `Done`).
+- **16× Turbo Downloads (`aria2c` + Force IPv4)**: Uses `aria2c` (`-x 16 -s 16 -k 1M`) and `-4` to bypass YouTube per-connection throttling and slow IPv6 routes.
+- **High-Effect Dark UI**: Instant link preview with thumbnails, segmented format selector (`BEST`, `MP4`, `MP3`), custom quality popover, drag-and-drop URLs, and queue filters (`All`, `Active`, `Done`).
 - **True Pause & Resume**: Pause active downloads at any time and resume seamlessly from `.part` files (`--continue`).
 - **Playlist Inspector**: Fetch any YouTube playlist (`--flat-playlist -J`), filter tracks by title, and batch-download selected videos.
-- **Maximum Download Speeds**: 8 concurrent fragments (`-N 8`), 10 MB HTTP chunking, 1 MB I/O buffer, and configurable concurrency (1–6 simultaneous jobs).
+- **Built-in Media & Update Controls**: Visual toggles for Embed Thumbnail, Subtitles, Chapters, SponsorBlock, plus automatic in-app GitHub Release update notifications.
 - **Automatic Parallel Dependency Setup**:
-  - Downloads `yt-dlp`, `ffmpeg`, `ffprobe`, and `deno` concurrently on first launch.
-  - Verifies pinned SHA-256 checksums for `ffmpeg`/`ffprobe` and enforces Zip-Slip path-traversal protection for `deno`.
+  - Downloads `yt-dlp`, `ffmpeg`, `ffprobe`, `deno`, and `aria2c` concurrently on first launch.
+  - Verifies pinned SHA-256 checksums for `ffmpeg`/`ffprobe` and enforces Zip-Slip path-traversal protection for archives.
   - Auto-updates `yt-dlp` in the background when idle.
 
 ---

@@ -196,6 +196,43 @@ body {
 
 .sidebar-bottom {
   padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  background: var(--rose-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.update-pill:hover {
+  background: rgba(244, 63, 94, 0.24);
+}
+
+.update-pill:active {
+  transform: scale(0.98);
+}
+
+.up-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rose);
+  box-shadow: 0 0 8px var(--rose-glow);
+  flex-shrink: 0;
 }
 
 .status-card {

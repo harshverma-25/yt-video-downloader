@@ -10,6 +10,13 @@ interface AppInfo {
   dependencies_ready: boolean;
 }
 
+interface UpdateInfo {
+  has_update: boolean;
+  current_version: string;
+  latest_version: string;
+  download_url: string;
+}
+
 interface GeneralConfig {
   current_preset: number;
   current_quality: number;
@@ -127,6 +134,8 @@ const modeBadge = document.getElementById("mode-badge")!;
 const depStatusEl = document.getElementById("dep-status")!;
 const depStatusText = document.getElementById("dep-status-text")!;
 const engineToolsTag = document.getElementById("engine-tools-tag")!;
+const btnAppUpdate = document.getElementById("btn-app-update") as HTMLButtonElement;
+const updatePillText = document.getElementById("update-pill-text")!;
 const folderLabel = document.getElementById("folder-label")!;
 const navActivePill = document.getElementById("nav-active-pill")!;
 
@@ -864,6 +873,33 @@ async function init() {
   setTimeout(() => {
     void invoke("setup_dependencies", { updateYtdlp: config.general.update_ytdlp });
   }, 800);
+
+  let latestUpdateUrl = "";
+  const runUpdateCheck = async (manual: boolean) => {
+    const info = await invoke<UpdateInfo | null>("check_app_update");
+    if (!info) {
+      if (manual) showToast("Could not reach GitHub Releases");
+      return;
+    }
+    if (info.has_update) {
+      latestUpdateUrl = info.download_url;
+      updatePillText.textContent = `Update v${info.latest_version}`;
+      btnAppUpdate.classList.remove("hidden");
+      if (manual) {
+        showToast(`Update v${info.latest_version} available — click Update in sidebar`);
+      }
+    } else if (manual) {
+      showToast(`You're on the latest version (v${info.current_version})`);
+    }
+  };
+
+  setTimeout(() => void runUpdateCheck(false), 2500);
+  btnAppUpdate.addEventListener("click", () => {
+    if (latestUpdateUrl) void invoke("open_url", { url: latestUpdateUrl });
+  });
+  document.getElementById("btn-check-update")!.addEventListener("click", () => {
+    void runUpdateCheck(true);
+  });
 
   // Navigation
   document.querySelectorAll(".nav-btn").forEach((btn) => {

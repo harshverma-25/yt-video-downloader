@@ -101,6 +101,109 @@ async fn stop_all_downloads(state: State<'_, DownloadManager>) -> Result<(), Str
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct UpdateInfo {
+    pub has_update: bool,
+    pub current_version: String,
+    pub latest_version: String,
+    pub download_url: String,
+}
+
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    let parse = |s: &str| -> Vec<u32> {
+        s.trim()
+            .trim_start_matches('v')
+            .split('.')
+            .map(|p| p.parse::<u32>().unwrap_or(0))
+            .collect()
+    };
+    let l = parse(latest);
+    let c = parse(current);
+    let len = l.len().max(c.len());
+    for i in 0..len {
+        let lv = *l.get(i).unwrap_or(&0);
+        let cv = *c.get(i).unwrap_or(&0);
+        if lv != cv {
+            return lv > cv;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+async fn check_app_update() -> Option<UpdateInfo> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let resp = paths::http_client()
+        .get("https://api.github.com/repos/harshverma-25/yt-video-downloader/releases/latest")
+        .timeout(std::time::Duration::from_secs(6))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let tag = json.get("tag_name")?.as_str()?.trim_start_matches('v').to_string();
+    let html_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://github.com/harshverma-25/yt-video-downloader/releases/latest")
+        .to_string();
+
+    let installer_url = json
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter().find_map(|a| {
+                let name = a.get("name")?.as_str()?;
+                if name.ends_with("Setup.exe") {
+                    a.get("browser_download_url")?.as_str().map(String::from)
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or(html_url);
+
+    Some(UpdateInfo {
+        has_update: is_newer_version(&tag, &current),
+        current_version: current,
+        latest_version: tag,
+        download_url: installer_url,
+    })
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Invalid URL".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn open_folder(path: String) -> Result<(), String> {
     let p = std::path::Path::new(&path);
@@ -150,6 +253,8 @@ pub fn run() {
             stop_download,
             stop_all_downloads,
             open_folder,
+            check_app_update,
+            open_url,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { .. } = event {

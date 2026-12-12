@@ -57,6 +57,10 @@
         </nav>
 
         <div class="sidebar-bottom">
+          <button id="btn-app-update" class="update-pill hidden" type="button">
+            <span class="up-dot"></span>
+            <span id="update-pill-text">Update Available</span>
+          </button>
           <div class="status-card">
             <div class="status-top">
               <div id="dep-status" class="engine-status status-checking" title="yt-dlp, FFmpeg & Deno status">
@@ -279,7 +283,10 @@
                 <h2>Settings</h2>
                 <p class="muted">Manage concurrency, yt-dlp options, and storage paths.</p>
               </div>
-              <button id="btn-settings-save" class="btn btn-primary btn-sm">Save</button>
+              <div class="toolbar-right">
+                <button id="btn-check-update" class="btn btn-secondary btn-sm">Check Updates</button>
+                <button id="btn-settings-save" class="btn btn-primary btn-sm">Save</button>
+              </div>
             </div>
 
             <div class="settings-list">

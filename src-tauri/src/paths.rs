@@ -132,8 +132,12 @@ pub fn get_ffmpeg_dir() -> Option<PathBuf> {
     find_binary("ffmpeg").and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
+pub fn get_aria2c_path() -> Option<PathBuf> {
+    find_binary("aria2c")
+}
+
 pub fn check_dependencies_present() -> (bool, Vec<String>) {
-    let required = ["yt-dlp", "ffmpeg", "ffprobe", "deno"];
+    let required = ["yt-dlp", "ffmpeg", "ffprobe", "deno", "aria2c"];
     let mut missing = Vec::new();
     for dep in required {
         if find_binary(dep).is_none() {

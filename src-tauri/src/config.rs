@@ -4,6 +4,10 @@ use std::fs;
 
 use crate::paths::{get_config_path, get_default_download_dir};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
@@ -18,6 +22,10 @@ pub struct GeneralConfig {
     pub embed_subs: bool,
     pub embed_chapters: bool,
     pub sponsorblock: bool,
+    #[serde(default = "default_true")]
+    pub use_aria2c: bool,
+    #[serde(default = "default_true")]
+    pub force_ipv4: bool,
 }
 
 impl Default for GeneralConfig {
@@ -28,12 +36,14 @@ impl Default for GeneralConfig {
             path: get_default_download_dir().to_string_lossy().to_string(),
             global_args: String::new(),
             update_ytdlp: true,
-            max_concurrent: 3,
+            max_concurrent: 2,
             no_playlist_single: true,
             embed_thumbnail: false,
             embed_subs: false,
             embed_chapters: false,
             sponsorblock: false,
+            use_aria2c: true,
+            force_ipv4: true,
         }
     }
 }

@@ -22,6 +22,8 @@ interface GeneralConfig {
   embed_subs: boolean;
   embed_chapters: boolean;
   sponsorblock: boolean;
+  use_aria2c: boolean;
+  force_ipv4: boolean;
 }
 
 interface AppConfig {
@@ -173,6 +175,8 @@ const setEmbedThumb = document.getElementById("set-embed-thumb") as HTMLInputEle
 const setEmbedSubs = document.getElementById("set-embed-subs") as HTMLInputElement;
 const setEmbedChapters = document.getElementById("set-embed-chapters") as HTMLInputElement;
 const setSponsorblock = document.getElementById("set-sponsorblock") as HTMLInputElement;
+const setAria2c = document.getElementById("set-aria2c") as HTMLInputElement;
+const setForceIpv4 = document.getElementById("set-force-ipv4") as HTMLInputElement;
 const infoMode = document.getElementById("info-mode")!;
 const infoDataDir = document.getElementById("info-data-dir")!;
 const infoBinDir = document.getElementById("info-bin-dir")!;
@@ -751,6 +755,8 @@ async function init() {
   setEmbedSubs.checked = config.general.embed_subs;
   setEmbedChapters.checked = config.general.embed_chapters;
   setSponsorblock.checked = config.general.sponsorblock;
+  setAria2c.checked = config.general.use_aria2c;
+  setForceIpv4.checked = config.general.force_ipv4;
 
   const presetNames = Object.keys(config.presets);
   selectedPreset = presetNames[config.general.current_preset] || presetNames[0] || "best";
@@ -1095,6 +1101,8 @@ async function init() {
     config.general.embed_subs = setEmbedSubs.checked;
     config.general.embed_chapters = setEmbedChapters.checked;
     config.general.sponsorblock = setSponsorblock.checked;
+    config.general.use_aria2c = setAria2c.checked;
+    config.general.force_ipv4 = setForceIpv4.checked;
     await invoke("save_config", { cfg: config });
     showToast("Settings saved");
   });

@@ -11,7 +11,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 
 use crate::config::AppConfig;
-use crate::paths::{build_isolated_path_env, get_ffmpeg_dir, get_ytdlp_path};
+use crate::paths::{build_isolated_path_env, get_aria2c_path, get_ffmpeg_dir, get_ytdlp_path};
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -161,16 +161,30 @@ fn build_ytdlp_args(req: &DownloadRequest, cfg: &AppConfig) -> Vec<String> {
         "--progress".to_string(),
         "--progress-template".to_string(),
         "%(progress.status)s__SEP__%(progress._total_bytes_estimate_str)s__SEP__%(progress._percent_str)s__SEP__%(progress._speed_str)s__SEP__%(progress._eta_str)s__SEP__%(info.title)s".to_string(),
-        "-N".to_string(),
-        "8".to_string(),
         "--socket-timeout".to_string(),
         "15".to_string(),
-        "--buffer-size".to_string(),
-        "1024k".to_string(),
-        "--http-chunk-size".to_string(),
-        "10M".to_string(),
         "--no-mtime".to_string(),
     ];
+
+    if cfg.general.force_ipv4 {
+        args.push("-4".to_string());
+    }
+
+    if cfg.general.use_aria2c && get_aria2c_path().is_some() {
+        let mut aria_args = "-x 16 -s 16 -k 1M --min-split-size=1M --file-allocation=none --summary-interval=1 --console-log-level=notice".to_string();
+        if cfg.general.force_ipv4 {
+            aria_args.push_str(" --disable-ipv6=true");
+        }
+        args.push("--downloader".to_string());
+        args.push("aria2c".to_string());
+        args.push("--downloader-args".to_string());
+        args.push(format!("aria2c:{aria_args}"));
+    } else {
+        args.push("-N".to_string());
+        args.push("8".to_string());
+        args.push("--buffer-size".to_string());
+        args.push("1024k".to_string());
+    }
 
     if req.is_single_tab && cfg.general.no_playlist_single {
         args.push("--no-playlist".to_string());
@@ -405,6 +419,32 @@ async fn run_download_task(
                 }
             }
 
+            if let Some((size, progress, speed, eta)) = parse_aria2c_progress(&line) {
+                if size != "-" {
+                    last_size = size.clone();
+                }
+                if progress != "0%" {
+                    last_progress = progress.clone();
+                }
+                if last_emit.elapsed() >= Duration::from_millis(120) {
+                    last_emit = Instant::now();
+                    emit_progress(
+                        &app,
+                        DownloadProgressEvent {
+                            id: req.id,
+                            status: "Downloading".to_string(),
+                            size,
+                            progress,
+                            speed,
+                            eta,
+                            title: last_title.clone(),
+                            error: None,
+                        },
+                    );
+                }
+                continue;
+            }
+
             if line.contains("[ExtractAudio]") || line.contains("[Merger]") {
                 emit_progress(
                     &app,
@@ -513,6 +553,62 @@ fn clean_field(raw: &str, fallback: &str) -> String {
         fallback.to_string()
     } else {
         trimmed.to_string()
+    }
+}
+
+/// Parses aria2c progress lines such as:
+/// `[#1a2b3c 12.4MiB/48.0MiB(25%) CN:16 DL:14.2MiB ETA:2s]`
+pub fn parse_aria2c_progress(line: &str) -> Option<(String, String, String, String)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("[#") || !trimmed.ends_with(']') {
+        return None;
+    }
+    let inner = &trimmed[1..trimmed.len() - 1];
+    let mut size = "-".to_string();
+    let mut progress = "0%".to_string();
+    let mut speed = "-".to_string();
+    let mut eta = "-".to_string();
+
+    for token in inner.split_whitespace() {
+        if let Some(slash_idx) = token.find('/') {
+            if let Some(paren_start) = token.find('(') {
+                if let Some(paren_end) = token.find(')') {
+                    if slash_idx < paren_start && paren_start < paren_end {
+                        size = token[slash_idx + 1..paren_start].to_string();
+                        progress = token[paren_start + 1..paren_end].to_string();
+                    }
+                }
+            }
+        } else if let Some(raw_dl) = token.strip_prefix("DL:") {
+            speed = if raw_dl.ends_with("/s") {
+                raw_dl.to_string()
+            } else {
+                format!("{raw_dl}/s")
+            };
+        } else if let Some(raw_eta) = token.strip_prefix("ETA:") {
+            eta = raw_eta.to_string();
+        }
+    }
+
+    if progress == "0%" && size == "-" && speed == "-" {
+        None
+    } else {
+        Some((size, progress, speed, eta))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_aria2c_progress() {
+        let line = "[#1a2b3c 12.4MiB/48.0MiB(25%) CN:16 DL:14.2MiB ETA:2s]";
+        let parsed = parse_aria2c_progress(line).unwrap();
+        assert_eq!(parsed.0, "48.0MiB");
+        assert_eq!(parsed.1, "25%");
+        assert_eq!(parsed.2, "14.2MiB/s");
+        assert_eq!(parsed.3, "2s");
     }
 }
 

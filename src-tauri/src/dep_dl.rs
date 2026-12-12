@@ -26,6 +26,8 @@ const FFMPEG_URL: &str = "https://github.com/imageio/imageio-binaries/raw/183aef
 const FFPROBE_URL: &str = "https://github.com/imageio/imageio-binaries/raw/183aef992339cc5a463528c75dd298db15fd346f/ffmpeg/ffprobe-win64-v4.1.exe";
 const DENO_URL: &str =
     "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
+const ARIA2_URL: &str =
+    "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip";
 
 const FFMPEG_SHA256: &str = "62b2b2c72d7b8cb23a57c750a1a4380c0e6104dd4a2f121bd5bf21281287f88f";
 const FFPROBE_SHA256: &str = "6ed1b84b3ad0c93d20350ace17661f1e862e26fdb4f9a5a3457d40e4da6355da";
@@ -83,12 +85,15 @@ async fn download_to_part(url: &str, part_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn extract_deno_from_zip(zip_path: &Path, target_exe: &Path) -> Result<(), String> {
+pub fn extract_exe_from_zip(
+    zip_path: &Path,
+    target_exe: &Path,
+    expected_filename: &str,
+) -> Result<(), String> {
     let file = File::open(zip_path).map_err(|e| format!("Open zip failed: {e}"))?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
 
-    let expected = exe_name("deno");
     let mut found_index = None;
 
     for i in 0..archive.len() {
@@ -99,28 +104,30 @@ pub fn extract_deno_from_zip(zip_path: &Path, target_exe: &Path) -> Result<(), S
         let enclosed = entry
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe Zip-Slip path detected: {}", entry.name()))?;
-        if enclosed.file_name().and_then(|n| n.to_str()) == Some(expected.as_str()) {
+        if enclosed.file_name().and_then(|n| n.to_str()) == Some(expected_filename) {
             found_index = Some(i);
             break;
         }
     }
 
-    let idx = found_index.ok_or_else(|| format!("'{expected}' not found inside archive"))?;
+    let idx = found_index.ok_or_else(|| format!("'{expected_filename}' not found inside archive"))?;
     let mut entry = archive
         .by_index(idx)
-        .map_err(|e| format!("Failed to read deno from zip: {e}"))?;
+        .map_err(|e| format!("Failed to read {expected_filename} from zip: {e}"))?;
 
     let staging = target_exe.with_extension("exe.part");
     {
         let mut out = File::create(&staging).map_err(|e| format!("Create staging failed: {e}"))?;
-        io::copy(&mut entry, &mut out).map_err(|e| format!("Extract deno failed: {e}"))?;
+        io::copy(&mut entry, &mut out)
+            .map_err(|e| format!("Extract {expected_filename} failed: {e}"))?;
         out.flush().map_err(|e| format!("Flush failed: {e}"))?;
     }
 
     if target_exe.exists() {
         let _ = fs::remove_file(target_exe);
     }
-    fs::rename(&staging, target_exe).map_err(|e| format!("Rename deno failed: {e}"))?;
+    fs::rename(&staging, target_exe)
+        .map_err(|e| format!("Rename {expected_filename} failed: {e}"))?;
     Ok(())
 }
 
@@ -129,13 +136,13 @@ async fn install_dependency(
     url: &str,
     target_path: &Path,
     expected_sha256: Option<&str>,
-    is_zip: bool,
+    zip_exe_name: Option<&'static str>,
 ) -> Result<(), String> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Create bin dir failed: {e}"))?;
     }
 
-    let part_path = if is_zip {
+    let part_path = if zip_exe_name.is_some() {
         target_path.with_extension("zip.part")
     } else {
         target_path.with_extension("exe.part")
@@ -156,10 +163,10 @@ async fn install_dependency(
             }
         }
 
-        if is_zip {
+        if let Some(expected_exe) = zip_exe_name {
             let p = part_path.clone();
             let t = target_path.to_path_buf();
-            tokio::task::spawn_blocking(move || extract_deno_from_zip(&p, &t))
+            tokio::task::spawn_blocking(move || extract_exe_from_zip(&p, &t, expected_exe))
                 .await
                 .map_err(|e| format!("Extract task failed: {e}"))??;
             let _ = tokio::fs::remove_file(&part_path).await;
@@ -217,26 +224,45 @@ pub async fn run_dependency_setup(
     let bin_dir = get_bin_dir();
     migrate_legacy_binaries_if_installed(&bin_dir);
 
-    let specs: Vec<(&str, &str, PathBuf, Option<&str>, bool)> = vec![
-        ("yt-dlp", YT_DLP_URL, bin_dir.join(exe_name("yt-dlp")), None, false),
+    let specs: Vec<(&str, &str, PathBuf, Option<&str>, Option<&'static str>)> = vec![
+        ("yt-dlp", YT_DLP_URL, bin_dir.join(exe_name("yt-dlp")), None, None),
         (
             "ffmpeg",
             FFMPEG_URL,
             bin_dir.join(exe_name("ffmpeg")),
             Some(FFMPEG_SHA256),
-            false,
+            None,
         ),
         (
             "ffprobe",
             FFPROBE_URL,
             bin_dir.join(exe_name("ffprobe")),
             Some(FFPROBE_SHA256),
-            false,
+            None,
         ),
-        ("deno", DENO_URL, bin_dir.join(exe_name("deno")), None, true),
+        (
+            "deno",
+            DENO_URL,
+            bin_dir.join(exe_name("deno")),
+            None,
+            Some("deno.exe"),
+        ),
+        (
+            "aria2c",
+            ARIA2_URL,
+            bin_dir.join(exe_name("aria2c")),
+            None,
+            Some("aria2c.exe"),
+        ),
     ];
 
-    let missing_specs: Vec<(&'static str, &'static str, PathBuf, Option<&'static str>, bool)> = specs
+    let missing_specs: Vec<(
+        &'static str,
+        &'static str,
+        PathBuf,
+        Option<&'static str>,
+        Option<&'static str>,
+    )> = specs
         .into_iter()
         .filter(|(name, _, _, _, _)| find_binary(name).is_none())
         .collect();
@@ -252,9 +278,9 @@ pub async fn run_dependency_setup(
         );
 
         let mut join_set = JoinSet::new();
-        for (name, url, target, sha, is_zip) in missing_specs {
+        for (name, url, target, sha, zip_exe) in missing_specs {
             join_set.spawn(async move {
-                let res = install_dependency(name, url, &target, sha, is_zip).await;
+                let res = install_dependency(name, url, &target, sha, zip_exe).await;
                 (name, res)
             });
         }
@@ -325,7 +351,7 @@ mod tests {
             zw.finish().unwrap();
         }
 
-        let res = extract_deno_from_zip(&zip_path, &target);
+        let res = extract_exe_from_zip(&zip_path, &target, "deno.exe");
         assert!(res.is_err());
         assert!(!target.exists());
         let _ = fs::remove_dir_all(&dir);
@@ -351,7 +377,7 @@ mod tests {
             zw.finish().unwrap();
         }
 
-        let res = extract_deno_from_zip(&zip_path, &target);
+        let res = extract_exe_from_zip(&zip_path, &target, "deno.exe");
         assert!(res.is_ok());
         assert_eq!(fs::read(&target).unwrap(), b"MZ-deno-binary");
         let _ = fs::remove_dir_all(&dir);

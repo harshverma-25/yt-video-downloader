@@ -134,7 +134,11 @@ pub async fn fetch_video_meta(raw_url: String) -> Option<VideoMeta> {
     };
 
     if let Some(ref m) = meta {
-        cache.lock().await.insert(url, m.clone());
+        let mut guard = cache.lock().await;
+        if guard.len() >= 200 {
+            guard.clear();
+        }
+        guard.insert(url, m.clone());
     }
     meta
 }
@@ -215,9 +219,9 @@ pub async fn fetch_playlist_info(raw_url: String) -> Result<PlaylistInfo, String
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let output = cmd
-        .output()
+    let output = tokio::time::timeout(Duration::from_secs(45), cmd.output())
         .await
+        .map_err(|_| "Playlist fetch timed out after 45s. Please try again.".to_string())?
         .map_err(|e| format!("Failed to run yt-dlp: {e}"))?;
 
     if !output.status.success() {

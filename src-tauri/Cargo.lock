@@ -4922,7 +4922,7 @@ dependencies = [
 
 [[package]]
 name = "yt-video-downloader"
-version = "2.0.0"
+version = "2.2.0"
 dependencies = [
  "dirs 5.0.1",
  "futures-util",

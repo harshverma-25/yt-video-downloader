@@ -18,7 +18,7 @@ pub fn http_client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(300))
-            .user_agent("YT-Video-Downloader/2.0")
+            .user_agent(concat!("YT-Video-Downloader/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("failed to build shared HTTP client")
     })
@@ -137,7 +137,7 @@ pub fn get_aria2c_path() -> Option<PathBuf> {
 }
 
 pub fn check_dependencies_present() -> (bool, Vec<String>) {
-    let required = ["yt-dlp", "ffmpeg", "ffprobe", "deno", "aria2c"];
+    let required = ["yt-dlp", "ffmpeg", "ffprobe", "deno"];
     let mut missing = Vec::new();
     for dep in required {
         if find_binary(dep).is_none() {
@@ -172,10 +172,10 @@ pub fn build_isolated_path_env() -> String {
         .map(|p| p.to_string_lossy().to_string())
         .collect();
     let existing = env::var("PATH").unwrap_or_default();
+    let sep = if cfg!(windows) { ";" } else { ":" };
     let built = if existing.is_empty() {
-        bin_paths.join(";")
+        bin_paths.join(sep)
     } else {
-        let sep = if cfg!(windows) { ";" } else { ":" };
         format!("{}{sep}{existing}", bin_paths.join(sep))
     };
 

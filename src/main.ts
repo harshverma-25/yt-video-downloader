@@ -42,6 +42,7 @@ interface DepStatusPayload {
   state: "checking" | "downloading" | "updating" | "ready" | "warning";
   message: string;
   missing: string[];
+  progress?: number | null;
 }
 
 interface PlaylistEntry {
@@ -133,6 +134,8 @@ const versionBadge = document.getElementById("version-badge")!;
 const modeBadge = document.getElementById("mode-badge")!;
 const depStatusEl = document.getElementById("dep-status")!;
 const depStatusText = document.getElementById("dep-status-text")!;
+const depProgressTrack = document.getElementById("dep-progress-track")!;
+const depProgressFill = document.getElementById("dep-progress-fill")!;
 const engineToolsTag = document.getElementById("engine-tools-tag")!;
 const btnAppUpdate = document.getElementById("btn-app-update") as HTMLButtonElement;
 const updatePillText = document.getElementById("update-pill-text")!;
@@ -160,7 +163,12 @@ const btnPreviewDismiss = document.getElementById("btn-preview-dismiss") as HTML
 const queueCountEl = document.getElementById("queue-count")!;
 const liveSummaryEl = document.getElementById("live-summary")!;
 const liveSummaryText = document.getElementById("live-summary-text")!;
+const statActiveEl = document.getElementById("stat-active")!;
+const statSpeedEl = document.getElementById("stat-speed")!;
+const statQueuedEl = document.getElementById("stat-queued")!;
+const statDoneEl = document.getElementById("stat-done")!;
 const btnStartQueued = document.getElementById("btn-start-queued") as HTMLButtonElement;
+const btnRetryFailed = document.getElementById("btn-retry-failed") as HTMLButtonElement;
 const btnStopAll = document.getElementById("btn-stop-all") as HTMLButtonElement;
 const queueListEl = document.getElementById("queue-list")!;
 
@@ -236,9 +244,57 @@ function updatePlaylistDownloadBtn() {
   btnPlDownload.disabled = !depsReady || count === 0;
 }
 
-function setDepStatus(state: DepStatusPayload["state"], message: string) {
+const QUEUE_STORAGE_KEY = "ytvd_queue_v1";
+let saveQueueTimer: number | undefined;
+function scheduleSaveQueue() {
+  clearTimeout(saveQueueTimer);
+  saveQueueTimer = window.setTimeout(() => {
+    try {
+      const snapshot = queue.slice(-100);
+      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify({ nextId, items: snapshot }));
+    } catch {
+      // ignore quota/storage errors
+    }
+  }, 250);
+}
+
+function loadQueueState() {
+  try {
+    const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { nextId?: number; items?: QueueItem[] };
+    if (Array.isArray(parsed.items)) {
+      for (const item of parsed.items) {
+        if (!item || typeof item.id !== "number" || typeof item.link !== "string") continue;
+        if (isItemRunning(item.status)) {
+          item.status = "Paused";
+          item.speed = "-";
+          item.eta = "-";
+        }
+        queue.push(item);
+      }
+    }
+    if (typeof parsed.nextId === "number" && parsed.nextId > nextId) {
+      nextId = parsed.nextId;
+    } else {
+      const maxId = queue.reduce((m, it) => Math.max(m, it.id), 0);
+      nextId = Math.max(nextId, maxId + 1);
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+}
+
+function setDepStatus(state: DepStatusPayload["state"], message: string, progress?: number | null) {
   depStatusEl.className = `engine-status status-${state}`;
   depStatusText.textContent = message;
+  if (state === "downloading" && typeof progress === "number") {
+    depProgressTrack.classList.remove("hidden");
+    depProgressFill.style.width = `${Math.max(2, Math.min(100, progress))}%`;
+  } else {
+    depProgressTrack.classList.add("hidden");
+    depProgressFill.style.width = "0%";
+  }
   if (state === "ready") {
     depsReady = true;
     appInfo.dependencies_ready = true;
@@ -296,9 +352,16 @@ function refreshSummary() {
     liveSummaryEl.classList.remove("active");
   }
 
+  const failedCount = queue.filter((q) => q.status === "ERROR" || q.status === "Cancelled").length;
+  const doneCount = queue.filter((q) => q.status === "Finished").length;
+  statActiveEl.textContent = String(activeCount);
+  statSpeedEl.textContent = formatTotalSpeed(totalKiB);
+  statQueuedEl.textContent = String(queuedCount);
+  statDoneEl.textContent = String(doneCount);
   navActivePill.textContent = String(activeCount);
   navActivePill.classList.toggle("running", activeCount > 0);
   btnStartQueued.classList.toggle("hidden", queuedCount === 0 || !depsReady);
+  btnRetryFailed.classList.toggle("hidden", failedCount === 0 || !depsReady);
   btnStopAll.disabled = activeCount === 0;
   queueCountEl.textContent = String(queue.length);
 }
@@ -368,7 +431,7 @@ function buildActionButtonsHtml(item: QueueItem): string {
     actionBtn = `<button class="btn btn-secondary btn-xs" data-act="retry" data-id="${item.id}">Retry</button>`;
   }
 
-  return `${actionBtn}${!isRunning ? `<button class="btn btn-ghost btn-xs" data-act="remove" data-id="${item.id}" title="Remove">✕</button>` : ""}`;
+  return `${actionBtn}<button class="btn btn-ghost btn-xs" data-act="copy" data-id="${item.id}" title="Copy URL">Copy</button>${!isRunning ? `<button class="btn btn-ghost btn-xs" data-act="remove" data-id="${item.id}" title="Remove">✕</button>` : ""}`;
 }
 
 function buildRowSubHtml(item: QueueItem): string {
@@ -415,8 +478,9 @@ function updateQueueRow(item: QueueItem) {
   const infoEl = row.querySelector(".row-info");
   if (infoEl) {
     const subContainer = infoEl.querySelector(".row-sub, .row-error");
-    if (subContainer) {
-      subContainer.outerHTML = buildRowSubHtml(item);
+    const nextSubHtml = buildRowSubHtml(item);
+    if (subContainer && subContainer.outerHTML !== nextSubHtml) {
+      subContainer.outerHTML = nextSubHtml;
     }
   }
 
@@ -443,6 +507,7 @@ function updateQueueRow(item: QueueItem) {
   }
 
   refreshSummary();
+  scheduleSaveQueue();
 }
 
 function renderQueue() {
@@ -523,6 +588,7 @@ function renderQueue() {
   }
 
   refreshSummary();
+  scheduleSaveQueue();
 }
 
 function enqueueItem(link: string, title: string, isSingleTab: boolean) {
@@ -574,7 +640,7 @@ async function pumpQueue() {
     showToast("Backend tools are still syncing, please wait...");
     return;
   }
-  const maxConc = Math.max(1, Math.min(6, config.general.max_concurrent || 3));
+  const maxConc = Math.max(1, Math.min(10, config.general.max_concurrent || 10));
   const toStart: QueueItem[] = [];
   while (activeIds.size < maxConc) {
     const nextItem = queue.find((q) => q.status === "Queued");
@@ -756,7 +822,7 @@ async function init() {
   outputPathInput.value = config.general.path;
   folderLabel.textContent = folderBaseName(config.general.path);
 
-  setConcurrent.value = String(config.general.max_concurrent || 3);
+  setConcurrent.value = String(config.general.max_concurrent || 10);
   setGlobalArgs.value = config.general.global_args || "";
   setUpdateYtdlp.checked = config.general.update_ytdlp;
   setNoPlaylist.checked = config.general.no_playlist_single;
@@ -839,10 +905,11 @@ async function init() {
   });
 
   updateQualityState();
+  loadQueueState();
   renderQueue();
 
   await listen<DepStatusPayload>("dep-status", (event) => {
-    setDepStatus(event.payload.state, event.payload.message);
+    setDepStatus(event.payload.state, event.payload.message, event.payload.progress);
   });
 
   await listen<DownloadProgressEvent>("download-progress", (event) => {
@@ -899,6 +966,10 @@ async function init() {
   });
   document.getElementById("btn-check-update")!.addEventListener("click", () => {
     void runUpdateCheck(true);
+  });
+  document.getElementById("btn-repair-deps")!.addEventListener("click", () => {
+    showToast("Checking & repairing tools...");
+    void invoke("setup_dependencies", { updateYtdlp: true });
   });
 
   // Navigation
@@ -990,6 +1061,24 @@ async function init() {
   });
 
   btnStartQueued.addEventListener("click", () => void pumpQueue());
+  btnRetryFailed.addEventListener("click", () => {
+    let retried = 0;
+    for (const item of queue) {
+      if (item.status === "ERROR" || item.status === "Cancelled") {
+        item.status = "Queued";
+        item.progress = "0%";
+        item.percentNum = 0;
+        item.speed = "-";
+        item.eta = "-";
+        item.error = null;
+        retried++;
+      }
+    }
+    if (retried > 0) {
+      void pumpQueue();
+      showToast(`Retrying ${retried} failed item(s)`);
+    }
+  });
 
   const pickFolder = async () => {
     const selected = await open({
@@ -1068,6 +1157,10 @@ async function init() {
       item.eta = "-";
       item.error = null;
       void pumpQueue();
+    } else if (act === "copy") {
+      void navigator.clipboard.writeText(item.link).then(() => {
+        showToast("URL copied to clipboard");
+      });
     } else if (act === "remove") {
       const idx = queue.findIndex((q) => q.id === id);
       if (idx !== -1) queue.splice(idx, 1);
@@ -1127,9 +1220,9 @@ async function init() {
     }
   });
 
-  // Settings Save
-  document.getElementById("btn-settings-save")!.addEventListener("click", async () => {
-    config.general.max_concurrent = Math.max(1, Math.min(6, Number(setConcurrent.value) || 3));
+  // Settings Save (auto-save toggles on change + explicit Save for inputs)
+  const persistSettings = async (showMsg: boolean) => {
+    config.general.max_concurrent = Math.max(1, Math.min(10, Number(setConcurrent.value) || 10));
     config.general.global_args = setGlobalArgs.value.trim();
     config.general.update_ytdlp = setUpdateYtdlp.checked;
     config.general.no_playlist_single = setNoPlaylist.checked;
@@ -1140,7 +1233,24 @@ async function init() {
     config.general.use_aria2c = setAria2c.checked;
     config.general.force_ipv4 = setForceIpv4.checked;
     await invoke("save_config", { cfg: config });
-    showToast("Settings saved");
+    if (showMsg) showToast("Settings saved");
+  };
+
+  for (const toggle of [
+    setUpdateYtdlp,
+    setNoPlaylist,
+    setEmbedThumb,
+    setEmbedSubs,
+    setEmbedChapters,
+    setSponsorblock,
+    setAria2c,
+    setForceIpv4,
+  ]) {
+    toggle.addEventListener("change", () => void persistSettings(true));
+  }
+
+  document.getElementById("btn-settings-save")!.addEventListener("click", () => {
+    void persistSettings(true);
   });
 }
 

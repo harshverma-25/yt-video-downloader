@@ -1,6 +1,6 @@
 [package]
 name = "yt-video-downloader"
-version = "2.1.0"
+version = "2.2.0"
 description = "Modern, high-speed Windows desktop application for downloading videos, audio, and playlists powered by yt-dlp, FFmpeg, and Deno."
 authors = ["Harsh Verma"]
 license = "Unlicense"

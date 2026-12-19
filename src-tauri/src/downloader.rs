@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Mutex;
+use tokio::task::JoinSet;
 
 use crate::config::AppConfig;
 use crate::paths::{build_isolated_path_env, get_aria2c_path, get_ffmpeg_dir, get_ytdlp_path};
@@ -97,9 +98,13 @@ impl DownloadManager {
             }
             list
         };
+        let mut join_set = JoinSet::new();
         for pid in pids {
-            kill_process_tree(pid).await;
+            join_set.spawn(async move {
+                kill_process_tree(pid).await;
+            });
         }
+        while join_set.join_next().await.is_some() {}
     }
 
     pub fn spawn_download(&self, app: AppHandle, req: DownloadRequest, cfg: AppConfig) {
@@ -299,9 +304,22 @@ async fn run_download_task(
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
+    // Register job before spawning so early Pause/Stop/Close requests are never lost
+    {
+        let mut guard = jobs.lock().await;
+        guard.insert(
+            req.id,
+            ActiveJob {
+                pid: None,
+                stop_reason: StopReason::None,
+            },
+        );
+    }
+
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
+            jobs.lock().await.remove(&req.id);
             emit_progress(
                 &app,
                 DownloadProgressEvent {
@@ -319,15 +337,21 @@ async fn run_download_task(
         }
     };
 
-    {
+    let early_stop_pid = {
         let mut guard = jobs.lock().await;
-        guard.insert(
-            req.id,
-            ActiveJob {
-                pid: child.id(),
-                stop_reason: StopReason::None,
-            },
-        );
+        if let Some(job) = guard.get_mut(&req.id) {
+            job.pid = child.id();
+            if job.stop_reason != StopReason::None {
+                child.id()
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+    if let Some(pid) = early_stop_pid {
+        kill_process_tree(pid).await;
     }
 
     emit_progress(
